@@ -2,7 +2,7 @@
 
 **mezubot** es un bot de **Telegram** serverless construido sobre **Azure Functions (Python 3.13, Flex Consumption)** y **Azure Table Storage** para gestionar y recordar la toma de medicamentos de múltiples usuarios autorizados.
 
-## Características actuales (Versión 2)
+## Características actuales (Versión 1.2)
 
 - **Multiusuario con control de acceso por desarrollador:** lista de `chat_id` permitidos (`TELEGRAM_ALLOWED_CHAT_IDS`) más notificación automática al administrador (`TELEGRAM_ADMIN_CHAT_ID`) cuando un usuario nuevo envía `/start`.
 - **Gestión completa de medicamentos desde Telegram:**
