@@ -13,6 +13,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import get_env_value, init_env, telegram_request  # noqa: E402
 
 
+def _first_configured_chat_id() -> str:
+    admin_id = get_env_value("TELEGRAM_ADMIN_CHAT_ID")
+    if admin_id:
+        return admin_id
+    raw_list = get_env_value("TELEGRAM_ALLOWED_CHAT_IDS")
+    if raw_list:
+        for part in raw_list.replace(";", ",").split(","):
+            item = part.strip()
+            if item and not item.startswith(("tu-", "<")):
+                return item
+    return get_env_value("TELEGRAM_ALLOWED_CHAT_ID")
+
+
 def main() -> None:
     loaded = init_env()
     if loaded is None:
@@ -28,7 +41,7 @@ def main() -> None:
     bot_user = me.get("result", {})
     print(f"Bot conectado: @{bot_user.get('username')} (id={bot_user.get('id')})")
 
-    chat_id = get_env_value("TELEGRAM_ALLOWED_CHAT_ID")
+    chat_id = _first_configured_chat_id()
     if not chat_id:
         updates = telegram_request(token, "getUpdates")
         results = updates.get("result", [])
@@ -57,14 +70,18 @@ def main() -> None:
         else:
             chat_id = input("\nEscribe el chat_id al que deseas enviar el mensaje de prueba: ").strip()
 
-        print(f"\nAgrega esta línea a tu .env:\nTELEGRAM_ALLOWED_CHAT_ID={chat_id}")
+        print(
+            "\nAgrega estas líneas a tu .env:\n"
+            f"TELEGRAM_ADMIN_CHAT_ID={chat_id}\n"
+            f"TELEGRAM_ALLOWED_CHAT_IDS={chat_id}"
+        )
 
     resp = telegram_request(
         token,
         "sendMessage",
         {
             "chat_id": int(chat_id),
-            "text": "Conexión verificada. El bot de recordatorio de medicamento ya responde.",
+            "text": "Conexión verificada. mezubot v2 (multiusuario) responde correctamente.",
         },
     )
     if resp.get("ok"):

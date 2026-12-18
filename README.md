@@ -1,12 +1,53 @@
 # mezubot
-**mezubot es un bot de** ***Telegram***, diseñado para brindar recordatorios para la toma de medicamento al usuario por medio de mensajes dentro de la aplicación utilizando temporizadores y HTTP como triggers dentro de **Azure Functions**.
 
-## Estado de desarrollo e implementaciones futuras
+**mezubot** es un bot de **Telegram** serverless construido sobre **Azure Functions (Python 3.13, Flex Consumption)** y **Azure Table Storage** para gestionar y recordar la toma de medicamentos de múltiples usuarios autorizados.
 
-Actualmente se encuentra en fase temprana de desarrollo, con algunas de las características a implementar siendo:
+## Características actuales (Versión 2)
 
-- Establecer características de medicamentos (nombre, gramaje, unidades por toma y urgencia)
-- Establecer horarios para las tomas y temporizadores para recordatorios
-- Añadir tomas de medicamento temporales 
-- Generación y envío de reportes semanales
-- Añadir contactos de emergencia y opciones de notificación
+- **Multiusuario con control de acceso por desarrollador:** lista de `chat_id` permitidos (`TELEGRAM_ALLOWED_CHAT_IDS`) más notificación automática al administrador (`TELEGRAM_ADMIN_CHAT_ID`) cuando un usuario nuevo envía `/start`.
+- **Gestión completa de medicamentos desde Telegram:**
+  - Asistente paso a paso (`/nuevo`) para capturar nombre, gramaje, cantidad por toma, intervalo en horas (`1..72`), hora de primera toma, urgencia (`Sí`/`No`) e intervalo de recordatorios (`15..240` min en múltiplos de 5).
+  - Panel interactivo (`/medicamentos`) con botones en línea para editar cualquier campo (incluyendo máximo de avisos), pausar/reactivar o eliminar medicamentos.
+- **Recordatorios inteligentes e idempotentes:**
+  - Ventanas dinámicas sin traslape (`[programada - intervalo/3, programada + 2*intervalo/3)`).
+  - Seguimiento de `avisos_enviados` en Table Storage para evitar duplicados o ráfagas si un ciclo del timer se retrasa.
+  - Botón *"Ya la tomé"* vinculado a su toma específica, confirmación múltiple en `/tome` y reversión segura con `/deshacer`.
+- **Aislamiento de datos:** particionado por `chat_id` en 4 tablas (`usuarios`, `medicamentos`, `tomas`, `sesiones`), compatible tanto con *Connection String* como con *Managed Identity*.
+
+## Comandos del bot
+
+| Comando | Descripción |
+|---|---|
+| `/start`, `/ayuda` | Muestra bienvenida y comandos disponibles |
+| `/nuevo` | Inicia el asistente para registrar un medicamento |
+| `/medicamentos` | Lista tus medicamentos para ver, editar, pausar o eliminar |
+| `/tome` | Confirma tomas pendientes en la ventana actual |
+| `/estado` | Consulta el estado actual y la próxima toma de cada medicamento |
+| `/deshacer` | Anula una confirmación de la ventana actual |
+| `/cancelar` | Cancela el asistente de alta o edición en curso |
+
+## Configuración de entorno
+
+Copia `.env.example` a `.env` (excluido de Git y de Azure mediante `.gitignore` y `.funcignore`) y configura las mismas variables en tu Function App (**Settings -> Environment variables**):
+
+- `TELEGRAM_BOT_TOKEN`: Token HTTP API entregado por `@BotFather`.
+- `TELEGRAM_WEBHOOK_SECRET`: Cadena secreta aleatoria para validar `X-Telegram-Bot-Api-Secret-Token`.
+- `TELEGRAM_ALLOWED_CHAT_IDS`: Lista de `chat_id` autorizados separados por comas (ej. `111111111,222222222`).
+- `TELEGRAM_ADMIN_CHAT_ID`: `chat_id` del administrador/desarrollador (siempre tiene acceso y recibe solicitudes).
+- `APP_TIMEZONE`: Zona horaria predeterminada (`America/Mexico_City`).
+- `TABLE_PREFIX`: Prefijo alfanumérico opcional para las tablas de almacenamiento.
+
+## Pruebas unitarias
+
+El proyecto incluye una suite de pruebas sin dependencias de red ni de Azure (usando repositorio en memoria y cliente simulado de Telegram):
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+## Preparado para próximas iteraciones
+
+El diseño en [azure-telegram_med.md](azure-telegram_med.md) y el modelo de datos ya contemplan:
+1. **Tomas temporales** (`fecha_inicio` y `fecha_fin` ya soportadas en el motor de horarios).
+2. **Reportes semanales** (consultas por rango UTC en `list_doses` y estado persistido por toma).
+3. **Contactos de emergencia** (bandera `urgente`, conteo de `avisos_enviados` y punto de extensión en el timer).

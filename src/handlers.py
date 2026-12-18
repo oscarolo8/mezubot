@@ -1,4 +1,4 @@
-"""Orquestación de recordatorios y procesamiento del webhook de Telegram."""
+"""Webhook de Telegram: autenticación, autorización, comandos y botones."""
 
 from __future__ import annotations
 
@@ -6,61 +6,24 @@ import hmac
 import json
 import logging
 from datetime import datetime
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
+from src import views, wizard
 from src.config import AppConfig
-from src.domain import DoseId, identify_dose, reminder_slot_number, to_local
-from src.storage import DoseRepository
+from src.models import UserProfile, is_valid_med_id, parse_slot_code
+from src.schedule import next_slot
+from src.services import (
+    Context,
+    confirm_dose,
+    current_doses,
+    ensure_user,
+    local_now,
+    undo_dose,
+)
+from src.storage import Repository
 from src.telegram import TelegramMessenger
 
 logger = logging.getLogger(__name__)
-
-CALLBACK_CONFIRM_PREFIX = "confirm:"
-MAX_REMINDERS = 6
-
-
-def build_confirm_keyboard(dose: DoseId) -> dict[str, Any]:
-    """Construye el teclado en línea con el botón ligado a una toma específica."""
-    return {
-        "inline_keyboard": [
-            [
-                {
-                    "text": "Ya la tomé",
-                    "callback_data": f"{CALLBACK_CONFIRM_PREFIX}{dose.row_key}",
-                }
-            ]
-        ]
-    }
-
-
-def run_reminder_check(
-    now_utc: datetime,
-    config: AppConfig,
-    repo: DoseRepository,
-    tg: TelegramMessenger,
-) -> bool:
-    """Evalúa si toca enviar un recordatorio y lo envía si la toma sigue pendiente."""
-    local_dt = to_local(now_utc, config.timezone_name)
-    slot = reminder_slot_number(local_dt)
-    if slot is None:
-        return False
-
-    dose = identify_dose(local_dt)
-    if repo.get_dose(dose) is not None:
-        logger.info("Toma %s ya confirmada; no se envía aviso.", dose.row_key)
-        return False
-
-    text = (
-        f"Recordatorio ({slot}/{MAX_REMINDERS}): "
-        f"es hora de tu medicamento de la {dose.label_es}."
-    )
-    tg.send_message(
-        chat_id=config.allowed_chat_id,
-        text=text,
-        reply_markup=build_confirm_keyboard(dose),
-    )
-    logger.info("Aviso %s/%s enviado para toma %s.", slot, MAX_REMINDERS, dose.row_key)
-    return True
 
 
 def handle_webhook(
@@ -68,14 +31,12 @@ def handle_webhook(
     body_bytes: bytes,
     now_utc: datetime,
     config: AppConfig,
-    repo: DoseRepository,
+    repo: Repository,
     tg: TelegramMessenger,
 ) -> tuple[int, str]:
-    """Valida y procesa una actualización enviada por el webhook de Telegram."""
-    provided_secret = _get_header_ci(headers, "X-Telegram-Bot-Api-Secret-Token")
-    if not provided_secret or not hmac.compare_digest(
-        provided_secret, config.telegram_webhook_secret
-    ):
+    """Valida y procesa una actualización enviada por Telegram."""
+    provided = _get_header_ci(headers, "X-Telegram-Bot-Api-Secret-Token")
+    if not provided or not hmac.compare_digest(provided, config.telegram_webhook_secret):
         logger.warning("Webhook rechazado por token secreto inválido o ausente.")
         return 401, "Unauthorized"
 
@@ -83,151 +44,276 @@ def handle_webhook(
         update = json.loads(body_bytes.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
         return 400, "Bad Request"
-
     if not isinstance(update, dict):
         return 400, "Bad Request"
 
-    if "callback_query" in update:
-        _handle_callback_query(update["callback_query"], now_utc, config, repo, tg)
-    elif "message" in update:
-        _handle_message(update["message"], now_utc, config, repo, tg)
+    ctx = Context(config=config, repo=repo, tg=tg, now_utc=now_utc)
+    try:
+        if isinstance(update.get("callback_query"), dict):
+            _handle_callback(ctx, update["callback_query"])
+        elif isinstance(update.get("message"), dict):
+            _handle_message(ctx, update["message"])
+    except Exception:  # noqa: BLE001 - nunca devolver 5xx: Telegram reintentaría sin fin.
+        logger.exception("Error procesando la actualización %s", update.get("update_id"))
 
-    # Siempre respondemos 200 tras validar el secreto para evitar reintentos infinitos de Telegram.
     return 200, "OK"
 
 
-def _handle_callback_query(
-    callback_query: Any,
-    now_utc: datetime,
-    config: AppConfig,
-    repo: DoseRepository,
-    tg: TelegramMessenger,
-) -> None:
-    if not isinstance(callback_query, dict):
-        return
-
-    cq_id = str(callback_query.get("id", ""))
-    message = callback_query.get("message") or {}
-    chat = message.get("chat") or {}
-    chat_id = chat.get("id")
-
-    if chat_id != config.allowed_chat_id:
-        logger.warning("Callback ignorado de chat no autorizado: %s", chat_id)
-        return
-
-    data = str(callback_query.get("data", ""))
-    if not data.startswith(CALLBACK_CONFIRM_PREFIX):
-        if cq_id:
-            tg.answer_callback_query(cq_id, "Acción no reconocida.")
-        return
-
-    row_key = data[len(CALLBACK_CONFIRM_PREFIX) :]
-    dose = DoseId.parse(row_key)
-    if dose is None:
-        if cq_id:
-            tg.answer_callback_query(cq_id, "Identificador de toma inválido.")
-        return
-
-    existing = repo.get_dose(dose)
-    if existing is None:
-        repo.confirm_dose(dose, now_utc)
-        confirmed_local = to_local(now_utc, config.timezone_name)
-        feedback = f"Confirmada la toma de la {dose.label_es}."
-    else:
-        confirmed_local = to_local(existing.confirmed_at_utc, config.timezone_name)
-        feedback = f"La toma de la {dose.label_es} ya estaba confirmada."
-
-    if cq_id:
-        tg.answer_callback_query(cq_id, feedback)
-
-    message_id = message.get("message_id")
-    if isinstance(message_id, int):
-        time_str = confirmed_local.strftime("%H:%M")
-        updated_text = (
-            f"Toma confirmada: {dose.label_es}\n"
-            f"Registrada a las {time_str} ({config.timezone_name})."
-        )
-        try:
-            tg.edit_message_text(
-                chat_id=config.allowed_chat_id,
-                message_id=message_id,
-                text=updated_text,
-                reply_markup={"inline_keyboard": []},
-            )
-        except RuntimeError:
-            # Si el mensaje ya fue editado o es demasiado antiguo, no fallamos el webhook.
-            logger.debug("No se pudo editar el mensaje %s tras confirmar.", message_id)
+# -------------------------------------------------------------------- mensajes
 
 
-def _handle_message(
-    message: Any,
-    now_utc: datetime,
-    config: AppConfig,
-    repo: DoseRepository,
-    tg: TelegramMessenger,
-) -> None:
-    if not isinstance(message, dict):
-        return
-
-    chat = message.get("chat") or {}
-    chat_id = chat.get("id")
-    if chat_id != config.allowed_chat_id:
-        logger.warning("Mensaje ignorado de chat no autorizado: %s", chat_id)
-        return
-
+def _handle_message(ctx: Context, message: dict[str, Any]) -> None:
+    chat_id = (message.get("chat") or {}).get("id")
+    sender = message.get("from") or {}
     text = str(message.get("text") or "").strip()
+
+    if not ctx.config.is_allowed(chat_id):
+        if isinstance(chat_id, int) and text.split(" ")[0].split("@")[0].lower() == "/start":
+            _handle_access_request(ctx, chat_id, sender)
+        else:
+            logger.info("Mensaje ignorado de chat no autorizado.")
+        return
+
     if not text:
         return
 
-    command = text.split()[0].split("@")[0].lower()
-    local_dt = to_local(now_utc, config.timezone_name)
-    dose = identify_dose(local_dt)
+    user = ensure_user(ctx, chat_id, str(sender.get("first_name") or ""))
 
-    if command == "/tome":
-        existing = repo.get_dose(dose)
-        if existing is not None:
-            confirmed_local = to_local(existing.confirmed_at_utc, config.timezone_name)
-            reply = (
-                f"La toma de la {dose.label_es} ya estaba confirmada "
-                f"(desde las {confirmed_local.strftime('%H:%M')})."
-            )
+    if text.startswith("/"):
+        command = text.split()[0].split("@")[0].lower()
+        ctx.repo.clear_session(chat_id)
+        handler = COMMANDS.get(command)
+        if handler is None:
+            ctx.send(chat_id, "No conozco ese comando.\n\n" + views.HELP_TEXT)
         else:
-            repo.confirm_dose(dose, now_utc)
-            reply = (
-                f"Listo, confirmada la toma de la {dose.label_es} "
-                f"a las {local_dt.strftime('%H:%M')}."
-            )
-    elif command == "/estado":
-        existing = repo.get_dose(dose)
-        if existing is not None:
-            confirmed_local = to_local(existing.confirmed_at_utc, config.timezone_name)
-            reply = (
-                f"Toma actual ({dose.label_es}): CONFIRMADA "
-                f"a las {confirmed_local.strftime('%H:%M')}."
-            )
-        else:
-            reply = f"Toma actual ({dose.label_es}): PENDIENTE."
-    elif command == "/deshacer":
-        removed = repo.unconfirm_dose(dose)
-        if removed:
-            reply = (
-                f"Se anuló la confirmación de la {dose.label_es}. "
-                "Si aún hay avisos pendientes en esta ventana, volverán en el siguiente horario."
-            )
-        else:
-            reply = f"La toma de la {dose.label_es} no tenía confirmación registrada."
-    elif command in {"/start", "/help"}:
-        reply = (
-            "Bot de recordatorio de medicamento.\n"
-            "Comandos disponibles:\n"
-            "/tome - Confirma la toma de la ventana actual\n"
-            "/estado - Consulta si la toma actual está confirmada\n"
-            "/deshacer - Anula la confirmación de la toma actual"
-        )
+            handler(ctx, user)
+        return
+
+    session = wizard.active_session(ctx, chat_id)
+    if session is not None:
+        wizard.handle_input(ctx, user, session, text)
     else:
-        reply = "Usa /tome, /estado o /deshacer."
+        ctx.send(chat_id, "No entendí el mensaje.\n\n" + views.HELP_TEXT)
 
-    tg.send_message(chat_id=config.allowed_chat_id, text=reply)
+
+def _handle_access_request(ctx: Context, chat_id: int, sender: dict[str, Any]) -> None:
+    ctx.send(
+        chat_id,
+        "Hola. Este bot es de acceso restringido.\n"
+        f"Comparte este identificador con el administrador para solicitar acceso: {chat_id}",
+    )
+    admin = ctx.config.admin_chat_id
+    if admin is not None:
+        username = f" (@{sender['username']})" if sender.get("username") else ""
+        ctx.send(
+            admin,
+            f"Solicitud de acceso: {sender.get('first_name', 'Sin nombre')}{username}\n"
+            f"chat_id: {chat_id}\n"
+            "Para autorizarlo, agrégalo a TELEGRAM_ALLOWED_CHAT_IDS en Azure.",
+        )
+
+
+# -------------------------------------------------------------------- comandos
+
+
+def cmd_start(ctx: Context, user: UserProfile) -> None:
+    saludo = f"Hola, {user.nombre}." if user.nombre else "Hola."
+    ctx.send(user.chat_id, f"{saludo} Te ayudaré a recordar tus medicamentos.\n\n{views.HELP_TEXT}")
+
+
+def cmd_ayuda(ctx: Context, user: UserProfile) -> None:
+    ctx.send(user.chat_id, views.HELP_TEXT)
+
+
+def cmd_nuevo(ctx: Context, user: UserProfile) -> None:
+    wizard.start_new(ctx, user)
+
+
+def cmd_cancelar(ctx: Context, user: UserProfile) -> None:
+    ctx.send(user.chat_id, "Listo, no hay ningún asistente en curso.")
+
+
+def cmd_medicamentos(ctx: Context, user: UserProfile, message_id: int | None = None) -> None:
+    meds = ctx.repo.list_medications(user.chat_id)
+    if not meds:
+        ctx.edit_or_send(user.chat_id, message_id, "Aún no tienes medicamentos registrados.", views.keyboard([views.button("+ Agregar medicamento", "nuevo")]))
+        return
+    ctx.edit_or_send(user.chat_id, message_id, "Tus medicamentos. Elige uno para ver o editar:", views.med_list_keyboard(meds))
+
+
+def cmd_tome(ctx: Context, user: UserProfile) -> None:
+    pending = [(m, s) for m, s, rec in current_doses(ctx, user) if not (rec and rec.confirmada)]
+    if not pending:
+        ctx.send(user.chat_id, "No tienes tomas pendientes en este momento.")
+        return
+    if len(pending) == 1:
+        med, slot = pending[0]
+        confirm_dose(ctx, user, med.med_id, med.nombre, slot.programada)
+        ctx.send(user.chat_id, f"Confirmada: {views.med_title(med)}, toma de las {views.fmt_slot(slot.programada)}.")
+        return
+    rows = [[views.button(f"{views.med_title(m)} ({s.programada:%H:%M})", f"tk:{m.med_id}:{s.programada:%Y%m%d%H%M}")] for m, s in pending]
+    rows.append([views.button("Confirmar todas", "tkall")])
+    ctx.send(user.chat_id, "Tienes varias tomas pendientes. ¿Cuál tomaste?", views.keyboard(*rows))
+
+
+def cmd_estado(ctx: Context, user: UserProfile) -> None:
+    meds = ctx.repo.list_medications(user.chat_id)
+    if not meds:
+        ctx.send(user.chat_id, "Aún no tienes medicamentos. Usa /nuevo para registrar uno.")
+        return
+    current = {m.med_id: (s, rec) for m, s, rec in current_doses(ctx, user)}
+    now_local = local_now(ctx, user)
+    lines = []
+    for med in meds:
+        if not med.activo:
+            lines.append(f"- {views.med_title(med)}: pausado")
+            continue
+        parts = [f"- {views.med_title(med)}"]
+        if med.med_id in current:
+            slot, rec = current[med.med_id]
+            if rec and rec.confirmada:
+                estado = "CONFIRMADA"
+            elif now_local < slot.programada:
+                estado = "aún no es hora"
+            else:
+                estado = "PENDIENTE"
+            parts.append(f"  Toma de las {views.fmt_slot(slot.programada)}: {estado}")
+        nxt = next_slot(med, now_local)
+        if nxt:
+            parts.append(f"  Próxima: {views.fmt_slot(nxt.programada)}")
+        lines.append("\n".join(parts))
+    ctx.send(user.chat_id, "Estado de tus tomas:\n\n" + "\n".join(lines))
+
+
+def cmd_deshacer(ctx: Context, user: UserProfile) -> None:
+    confirmed = [(m, s) for m, s, rec in current_doses(ctx, user) if rec and rec.confirmada]
+    if not confirmed:
+        ctx.send(user.chat_id, "No hay confirmaciones que deshacer en este momento.")
+        return
+    if len(confirmed) == 1:
+        med, slot = confirmed[0]
+        undo_dose(ctx, user, med, slot.programada, med.med_id)
+        ctx.send(user.chat_id, f"Anulada la confirmación de {views.med_title(med)} ({views.fmt_slot(slot.programada)}). Los avisos se reanudan en el siguiente horario.")
+        return
+    rows = [[views.button(f"{views.med_title(m)} ({s.programada:%H:%M})", f"un:{m.med_id}:{s.programada:%Y%m%d%H%M}")] for m, s in confirmed]
+    ctx.send(user.chat_id, "¿Qué confirmación quieres anular?", views.keyboard(*rows))
+
+
+COMMANDS: dict[str, Callable[[Context, UserProfile], None]] = {
+    "/start": cmd_start,
+    "/ayuda": cmd_ayuda,
+    "/help": cmd_ayuda,
+    "/nuevo": cmd_nuevo,
+    "/medicamentos": cmd_medicamentos,
+    "/tome": cmd_tome,
+    "/estado": cmd_estado,
+    "/deshacer": cmd_deshacer,
+    "/cancelar": cmd_cancelar,
+}
+
+
+# --------------------------------------------------------------------- botones
+
+
+def _handle_callback(ctx: Context, cq: dict[str, Any]) -> None:
+    message = cq.get("message") or {}
+    chat_id = (message.get("chat") or {}).get("id")
+    if not ctx.config.is_allowed(chat_id):
+        logger.info("Botón ignorado de chat no autorizado.")
+        return
+
+    cq_id = str(cq.get("id", ""))
+    message_id = message.get("message_id")
+    data = str(cq.get("data", ""))
+    user = ensure_user(ctx, chat_id, str((cq.get("from") or {}).get("first_name") or ""))
+
+    feedback = _dispatch_callback(ctx, user, data, message_id)
+    if cq_id:
+        try:
+            ctx.tg.answer_callback_query(cq_id, feedback)
+        except RuntimeError:
+            logger.debug("No se pudo responder el callback (posiblemente caducado).")
+
+
+def _dispatch_callback(ctx: Context, user: UserProfile, data: str, message_id: int | None) -> str | None:
+    """Ejecuta la acción del botón y devuelve un texto breve para la notificación emergente."""
+    parts = data.split(":")
+    action = parts[0]
+    chat_id = user.chat_id
+
+    if action in {"tk", "un"} and len(parts) == 3:
+        med_id, programada = parts[1], parse_slot_code(parts[2])
+        if not is_valid_med_id(med_id) or programada is None:
+            return "Botón inválido."
+        med = ctx.repo.get_medication(chat_id, med_id)
+        if action == "tk":
+            nombre = med.nombre if med else ""
+            already, _ = confirm_dose(ctx, user, med_id, nombre, programada)
+            title = views.med_title(med) if med else "Medicamento"
+            text = f"{title}: toma de las {views.fmt_slot(programada)} confirmada."
+            ctx.edit_or_send(chat_id, message_id, text, views.EMPTY_KEYBOARD)
+            return "Ya estaba confirmada." if already else "Toma confirmada."
+        if undo_dose(ctx, user, med, programada, med_id):
+            ctx.edit_or_send(chat_id, message_id, "Confirmación anulada. Los avisos se reanudan en el siguiente horario.", views.EMPTY_KEYBOARD)
+            return "Confirmación anulada."
+        return "No había confirmación que anular."
+
+    if action == "tkall":
+        count = 0
+        for med, slot, rec in current_doses(ctx, user):
+            if not (rec and rec.confirmada):
+                confirm_dose(ctx, user, med.med_id, med.nombre, slot.programada)
+                count += 1
+        ctx.edit_or_send(chat_id, message_id, f"Confirmadas {count} tomas.", views.EMPTY_KEYBOARD)
+        return "Tomas confirmadas."
+
+    if action == "nuevo":
+        wizard.start_new(ctx, user)
+        return None
+
+    if action == "ml":
+        cmd_medicamentos(ctx, user, message_id)
+        return None
+
+    if action == "w" and len(parts) == 3:
+        session = wizard.active_session(ctx, chat_id)
+        if session is None or session.paso != parts[1]:
+            return "Esta opción ya no está disponible."
+        wizard.handle_input(ctx, user, session, parts[2])
+        return None
+
+    # Acciones sobre un medicamento concreto.
+    if len(parts) < 2 or not is_valid_med_id(parts[1]):
+        return "Acción no reconocida."
+    med = ctx.repo.get_medication(chat_id, parts[1])
+    if med is None:
+        ctx.edit_or_send(chat_id, message_id, "Ese medicamento ya no existe.", views.EMPTY_KEYBOARD)
+        return None
+
+    if action == "m":
+        ctx.edit_or_send(chat_id, message_id, views.med_summary(med), views.med_detail_keyboard(med))
+        return None
+    if action == "e" and len(parts) == 3 and parts[2] in views.EDITABLE_FIELDS:
+        wizard.start_edit(ctx, user, med, parts[2])
+        return None
+    if action == "tu":
+        med = med.with_changes(urgente=not med.urgente)
+        ctx.repo.save_medication(med)
+        ctx.edit_or_send(chat_id, message_id, views.med_summary(med), views.med_detail_keyboard(med))
+        return "Urgencia actualizada."
+    if action == "ta":
+        med = med.with_changes(activo=not med.activo)
+        ctx.repo.save_medication(med)
+        ctx.edit_or_send(chat_id, message_id, views.med_summary(med), views.med_detail_keyboard(med))
+        return "Medicamento reactivado." if med.activo else "Medicamento pausado."
+    if action == "d":
+        ctx.edit_or_send(chat_id, message_id, f"¿Eliminar {views.med_title(med)}? El historial de tomas se conserva.", views.delete_confirm_keyboard(med))
+        return None
+    if action == "dy":
+        ctx.repo.delete_medication(chat_id, med.med_id)
+        ctx.edit_or_send(chat_id, message_id, f"{views.med_title(med)} eliminado.", views.EMPTY_KEYBOARD)
+        return "Eliminado."
+    return "Acción no reconocida."
 
 
 def _get_header_ci(headers: Mapping[str, str], target: str) -> str:

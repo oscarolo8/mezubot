@@ -1,0 +1,123 @@
+"""Textos y teclados en línea del bot (sin lógica de negocio)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from src.models import Medication, slot_code
+from src.schedule import DoseSlot
+
+Keyboard = dict[str, Any]
+
+HELP_TEXT = (
+    "Comandos disponibles:\n"
+    "/nuevo - Registrar un medicamento\n"
+    "/medicamentos - Ver, editar, pausar o eliminar tus medicamentos\n"
+    "/tome - Confirmar las tomas pendientes\n"
+    "/estado - Ver el estado de tus tomas\n"
+    "/deshacer - Anular una confirmación\n"
+    "/cancelar - Cancelar el asistente en curso\n"
+    "/ayuda - Mostrar esta ayuda"
+)
+
+# Campos editables: nombre visible y texto de la solicitud.
+EDITABLE_FIELDS: dict[str, tuple[str, str]] = {
+    "nombre": ("Nombre", "Escribe el nuevo nombre del medicamento."),
+    "gramaje": ("Gramaje", "Escribe el nuevo gramaje (por ejemplo, 500 mg)."),
+    "cantidad": ("Cantidad por toma", "Escribe la nueva cantidad por toma (por ejemplo, 1 tableta)."),
+    "intervalo": ("Cada cuántas horas", "¿Cada cuántas horas se toma? (de 1 a 72)"),
+    "hora": ("Hora de la primera toma", "Escribe la hora de la primera toma en formato de 24 horas (por ejemplo, 07:00)."),
+    "recordatorio": ("Intervalo de recordatorios", "¿Cada cuántos minutos repito el recordatorio? (múltiplo de 5, de 15 a 240)"),
+    "avisos": ("Máximo de recordatorios", "¿Cuántos recordatorios como máximo por toma? (de 1 a 12)"),
+}
+
+
+def button(text: str, data: str) -> dict[str, str]:
+    return {"text": text, "callback_data": data}
+
+
+def keyboard(*rows: list[dict[str, str]]) -> Keyboard:
+    return {"inline_keyboard": [row for row in rows if row]}
+
+
+EMPTY_KEYBOARD: Keyboard = {"inline_keyboard": []}
+
+
+def yes_no(si: bool) -> str:
+    return "Sí" if si else "No"
+
+
+def med_title(med: Medication) -> str:
+    return f"{med.nombre} {med.gramaje}".strip()
+
+
+def med_summary(med: Medication) -> str:
+    lines = [
+        f"{med_title(med)}",
+        f"Cantidad por toma: {med.cantidad}",
+        f"Cada {med.intervalo_horas} h, a partir de las {med.hora_inicio}",
+        f"Urgente: {yes_no(med.urgente)}",
+        f"Recordatorios: cada {med.recordatorio_min} min, máximo {med.max_avisos}",
+        f"Estado: {'Activo' if med.activo else 'Pausado'}",
+    ]
+    if med.fecha_inicio or med.fecha_fin:
+        lines.append(f"Vigencia: {med.fecha_inicio or '...'} a {med.fecha_fin or '...'}")
+    return "\n".join(lines)
+
+
+def med_list_keyboard(meds: list[Medication]) -> Keyboard:
+    rows = [[button(("" if m.activo else "(pausado) ") + med_title(m), f"m:{m.med_id}")] for m in meds]
+    rows.append([button("+ Agregar medicamento", "nuevo")])
+    return keyboard(*rows)
+
+
+def med_detail_keyboard(med: Medication) -> Keyboard:
+    mid = med.med_id
+    return keyboard(
+        [button("Nombre", f"e:{mid}:nombre"), button("Gramaje", f"e:{mid}:gramaje")],
+        [button("Cantidad", f"e:{mid}:cantidad"), button("Cada cuántas horas", f"e:{mid}:intervalo")],
+        [button("Hora de inicio", f"e:{mid}:hora"), button("Recordatorios", f"e:{mid}:recordatorio")],
+        [button("Máx. avisos", f"e:{mid}:avisos"), button(f"Urgente: {yes_no(med.urgente)}", f"tu:{mid}")],
+        [button("Pausar" if med.activo else "Reactivar", f"ta:{mid}"), button("Eliminar", f"d:{mid}")],
+        [button("« Volver a la lista", "ml")],
+    )
+
+
+def delete_confirm_keyboard(med: Medication) -> Keyboard:
+    return keyboard(
+        [button("Sí, eliminar", f"dy:{med.med_id}"), button("No", f"m:{med.med_id}")]
+    )
+
+
+def confirm_dose_keyboard(med_id: str, slot: DoseSlot) -> Keyboard:
+    return keyboard([button("Ya la tomé", f"tk:{med_id}:{slot_code(slot.programada)}")])
+
+
+def reminder_text(med: Medication, slot: DoseSlot, numero: int) -> str:
+    header = "URGENTE - " if med.urgente else ""
+    return (
+        f"{header}Recordatorio {numero}/{med.max_avisos}\n"
+        f"Es hora de tomar {med_title(med)} ({med.cantidad}).\n"
+        f"Toma programada: {fmt_slot(slot.programada)}"
+    )
+
+
+def fmt_slot(programada) -> str:
+    return programada.strftime("%d/%m %H:%M")
+
+
+# Opciones rápidas del asistente.
+INTERVAL_PRESETS = (6, 8, 12, 24)
+REMINDER_PRESETS = (30, 60, 90)
+
+
+def interval_keyboard() -> Keyboard:
+    return keyboard([button(f"{h} h", f"w:intervalo:{h}") for h in INTERVAL_PRESETS])
+
+
+def reminder_keyboard() -> Keyboard:
+    return keyboard([button(f"{m} min", f"w:recordatorio:{m}") for m in REMINDER_PRESETS])
+
+
+def urgent_keyboard() -> Keyboard:
+    return keyboard([button("Sí", "w:urgente:si"), button("No", "w:urgente:no")])

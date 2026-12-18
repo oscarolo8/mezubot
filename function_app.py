@@ -8,45 +8,42 @@ from functools import lru_cache
 import azure.functions as func
 
 from src.config import AppConfig
-from src.handlers import handle_webhook, run_reminder_check
-from src.storage import TableDoseRepository
+from src.handlers import handle_webhook
+from src.reminders import run_reminders
+from src.storage import TableRepository
 from src.telegram import TelegramClient
 
 app = func.FunctionApp()
 
 
 @lru_cache(maxsize=1)
-def _get_dependencies() -> tuple[AppConfig, TableDoseRepository, TelegramClient]:
+def _get_dependencies() -> tuple[AppConfig, TableRepository, TelegramClient]:
     """Inicializa configuración y clientes una sola vez por proceso worker."""
     config = AppConfig.from_env()
-    repo = TableDoseRepository(config)
-    tg = TelegramClient(config.telegram_bot_token)
-    return config, repo, tg
+    return config, TableRepository(config), TelegramClient(config.telegram_bot_token)
 
 
 @app.timer_trigger(
-    schedule="0 */30 * * * *",
+    schedule="0 */5 * * * *",
     arg_name="mytimer",
     run_on_startup=False,
     use_monitor=True,
 )
 def recordar(mytimer: func.TimerRequest) -> None:
-    """Se ejecuta cada 30 minutos y envía aviso si corresponde y no hay confirmación."""
+    """Cada 5 minutos envía los recordatorios pendientes de todos los usuarios autorizados."""
     del mytimer
     config, repo, tg = _get_dependencies()
-    now_utc = datetime.now(timezone.utc)
-    run_reminder_check(now_utc=now_utc, config=config, repo=repo, tg=tg)
+    run_reminders(now_utc=datetime.now(timezone.utc), config=config, repo=repo, tg=tg)
 
 
 @app.route(route="webhook", methods=["POST"], auth_level=func.AuthLevel.ANONYMOUS)
 def webhook(req: func.HttpRequest) -> func.HttpResponse:
-    """Recibe botones y comandos enviados desde Telegram Bot API."""
+    """Recibe comandos, botones y respuestas de los asistentes desde Telegram."""
     config, repo, tg = _get_dependencies()
-    now_utc = datetime.now(timezone.utc)
     status_code, body = handle_webhook(
         headers=req.headers,
         body_bytes=req.get_body(),
-        now_utc=now_utc,
+        now_utc=datetime.now(timezone.utc),
         config=config,
         repo=repo,
         tg=tg,

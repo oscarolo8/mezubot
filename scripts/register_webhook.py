@@ -1,4 +1,4 @@
-"""Script (sin dependencias externas) para registrar el webhook leyendo `.env`.
+"""Script (sin dependencias externas) para registrar el webhook y los comandos del bot leyendo `.env`.
 
 Uso:
     python3 scripts/register_webhook.py
@@ -12,6 +12,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import get_env_value, init_env, telegram_request  # noqa: E402
+
+BOT_COMMANDS = [
+    {"command": "nuevo", "description": "Registrar un medicamento"},
+    {"command": "medicamentos", "description": "Ver, editar, pausar o eliminar medicamentos"},
+    {"command": "tome", "description": "Confirmar tomas pendientes"},
+    {"command": "estado", "description": "Ver estado y próximas tomas"},
+    {"command": "deshacer", "description": "Anular una confirmación reciente"},
+    {"command": "cancelar", "description": "Cancelar el asistente en curso"},
+    {"command": "ayuda", "description": "Mostrar ayuda y comandos"},
+]
 
 
 def main() -> None:
@@ -47,6 +57,9 @@ def main() -> None:
         },
     )
     print("setWebhook:", res)
+
+    cmd_res = telegram_request(token, "setMyCommands", {"commands": BOT_COMMANDS})
+    print("setMyCommands:", cmd_res)
 
     info = telegram_request(token, "getWebhookInfo")
     print("\nEstado actual (getWebhookInfo):")
