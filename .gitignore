@@ -29,3 +29,6 @@ azurite.log
 # macOS / Editor
 .DS_Store
 .vscode/
+
+# Adicionales / locales
+.pdf

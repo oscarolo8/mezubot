@@ -33,13 +33,11 @@ def main() -> None:
 
     token = get_env_value("TELEGRAM_BOT_TOKEN")
     secret = get_env_value("TELEGRAM_WEBHOOK_SECRET")
-    webhook_url = get_env_value("WEBHOOK_URL") or input(
-        "Pega la URL de tu función webhook (ej. https://tu-app.azurewebsites.net/api/webhook): "
-    ).strip()
+    webhook_url = get_env_value("WEBHOOK_URL")
 
     if not token or not secret or not webhook_url:
         raise SystemExit(
-            "Faltan variables en .env: asegúrate de definir TELEGRAM_BOT_TOKEN, "
+            "Faltan variables en .env: asegúrate de haber definido TELEGRAM_BOT_TOKEN, "
             "TELEGRAM_WEBHOOK_SECRET y WEBHOOK_URL."
         )
 
