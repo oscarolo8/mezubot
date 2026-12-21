@@ -4,10 +4,10 @@
 
 ## Características actuales (Versión 1.2)
 
-- **Multiusuario con control de acceso por desarrollador:** lista de `chat_id` permitidos (`TELEGRAM_ALLOWED_CHAT_IDS`) más notificación automática al administrador (`TELEGRAM_ADMIN_CHAT_ID`) cuando un usuario nuevo envía `/start`.
+- **Multiusuario con control de acceso por desarrollador:** lista de `chat_id` permitidos (`TELEGRAM_ALLOWED_CHAT_IDS`) más notificación automática al administrador (`TELEGRAM_ADMIN_CHAT_ID`) la primera vez que un usuario nuevo envía `/start` (los `/start` repetidos se ignoran para evitar spam).
 - **Gestión completa de medicamentos desde Telegram:**
-  - Asistente paso a paso (`/nuevo`) para capturar nombre, gramaje, cantidad por toma, intervalo en horas (`1..72`), hora de primera toma, urgencia (`Sí`/`No`) e intervalo de recordatorios (`15..240` min en múltiplos de 5).
-  - Panel interactivo (`/medicamentos`) con botones en línea para editar cualquier campo (incluyendo máximo de avisos), pausar/reactivar o eliminar medicamentos.
+  - Asistente paso a paso (`/nuevo`, 8 pasos) para capturar nombre, gramaje, cantidad por toma, intervalo en horas (`1..72`), hora de primera toma, urgencia (`Sí`/`No`), intervalo de recordatorios (`15..240` min en múltiplos de 5) y máximo de recordatorios por toma (`1..5`).
+  - Panel interactivo (`/medicamentos`) con botones en línea para editar cualquier campo, pausar/reactivar o eliminar medicamentos.
 - **Recordatorios inteligentes e idempotentes:**
   - Ventanas dinámicas sin traslape (`[programada - intervalo/3, programada + 2*intervalo/3)`).
   - Seguimiento de `avisos_enviados` en Table Storage para evitar duplicados o ráfagas si un ciclo del timer se retrasa.
@@ -18,13 +18,14 @@
 
 | Comando | Descripción |
 |---|---|
-| `/start`, `/ayuda` | Muestra bienvenida y comandos disponibles |
+| `/start` | Muestra bienvenida y chat_id |
 | `/nuevo` | Inicia el asistente para registrar un medicamento |
 | `/medicamentos` | Lista tus medicamentos para ver, editar, pausar o eliminar |
 | `/tome` | Confirma tomas pendientes en la ventana actual |
 | `/estado` | Consulta el estado actual y la próxima toma de cada medicamento |
 | `/deshacer` | Anula una confirmación de la ventana actual |
 | `/cancelar` | Cancela el asistente de alta o edición en curso |
+| `/ayuda` | Muestra los comandos disponibles |
 
 ## Configuración de entorno
 
@@ -32,7 +33,7 @@ Copia `.env.example` a `.env` (excluido de Git y de Azure mediante `.gitignore` 
 
 - `TELEGRAM_BOT_TOKEN`: Token HTTP API entregado por `@BotFather`.
 - `TELEGRAM_WEBHOOK_SECRET`: Cadena secreta aleatoria para validar `X-Telegram-Bot-Api-Secret-Token`.
-- `TELEGRAM_ALLOWED_CHAT_IDS`: Lista de `chat_id` autorizados separados por comas (ej. `111111111,222222222`).
+- `TELEGRAM_ALLOWED_CHAT_IDS`: Lista de `chat_id` autorizados separados por comas.
 - `TELEGRAM_ADMIN_CHAT_ID`: `chat_id` del administrador/desarrollador (siempre tiene acceso y recibe solicitudes).
 - `APP_TIMEZONE`: Zona horaria predeterminada (`America/Mexico_City`).
 - `TABLE_PREFIX`: Prefijo alfanumérico opcional para las tablas de almacenamiento.

@@ -8,6 +8,7 @@ from typing import Any, Callable
 from src import views
 from src.models import (
     MAX_MEDICATIONS_PER_USER,
+    MAX_REMINDERS_PER_DOSE,
     Medication,
     Session,
     UserProfile,
@@ -32,13 +33,14 @@ FLOW_EDIT = "editar"
 
 # Pasos del alta: (clave, texto de la pregunta, teclado opcional).
 NEW_STEPS: list[tuple[str, str, Callable[[], dict] | None]] = [
-    ("nombre", "Paso 1/7. ¿Cómo se llama el medicamento?", None),
-    ("gramaje", "Paso 2/7. ¿Cuál es el gramaje? (por ejemplo, 500 mg)", None),
-    ("cantidad", "Paso 3/7. ¿Cuánto tomas en cada toma? (por ejemplo, 1 tableta)", None),
-    ("intervalo", "Paso 4/7. ¿Cada cuántas horas? Elige una opción o escribe un número de 1 a 72.", views.interval_keyboard),
-    ("hora", "Paso 5/7. ¿A qué hora es la primera toma del día? Formato de 24 horas, por ejemplo 07:00.", None),
-    ("urgente", "Paso 6/7. ¿Es un medicamento urgente? (no debe omitirse)", views.urgent_keyboard),
-    ("recordatorio", "Paso 7/7. Si no confirmas, ¿cada cuántos minutos te lo recuerdo? Elige o escribe un múltiplo de 5 entre 15 y 240.", views.reminder_keyboard),
+    ("nombre", "Paso 1/8. ¿Cómo se llama el medicamento?", None),
+    ("gramaje", "Paso 2/8. ¿Cuál es el gramaje? (por ejemplo, 500 mg)", None),
+    ("cantidad", "Paso 3/8. ¿Cuánto tomas en cada toma? (por ejemplo, 1 tableta)", None),
+    ("intervalo", "Paso 4/8. ¿Cada cuántas horas? Elige una opción o escribe un número de 1 a 72.", views.interval_keyboard),
+    ("hora", "Paso 5/8. ¿A qué hora es la primera toma del día? Formato de 24 horas, por ejemplo 07:00.", None),
+    ("urgente", "Paso 6/8. ¿Es un medicamento urgente? (no debe omitirse)", views.urgent_keyboard),
+    ("recordatorio", "Paso 7/8. Si no confirmas, ¿cada cuántos minutos te lo recuerdo? Elige o escribe un múltiplo de 5 entre 15 y 240.", views.reminder_keyboard),
+    ("avisos", f"Paso 8/8. ¿Cuántos recordatorios como máximo te mando por toma? Elige o escribe un número de 1 a {MAX_REMINDERS_PER_DOSE}.", views.max_avisos_keyboard),
 ]
 _STEP_KEYS = [key for key, _, _ in NEW_STEPS]
 
@@ -114,6 +116,7 @@ def _advance_new(ctx: Context, user: UserProfile, session: Session, raw: str) ->
         ancla=anchor_for(local_now(ctx, user), hour, minute),
         urgente=bool(datos["urgente"]),
         recordatorio_min=int(datos["recordatorio"]),
+        max_avisos=int(datos["avisos"]),
         creado_en=ctx.now_utc,
     )
     ctx.repo.save_medication(med)
@@ -131,7 +134,12 @@ def _advance_new(ctx: Context, user: UserProfile, session: Session, raw: str) ->
 def start_edit(ctx: Context, user: UserProfile, med: Medication, field: str) -> None:
     label, question = views.EDITABLE_FIELDS[field]
     _save(ctx, user.chat_id, FLOW_EDIT, field, {"med_id": med.med_id})
-    ctx.send(user.chat_id, f"{med.nombre} - {label}\nValor actual: {_current_value(med, field)}\n\n{question}\n(/cancelar para salir)")
+    kb = views.max_avisos_keyboard() if field == "avisos" else None
+    ctx.send(
+        user.chat_id,
+        f"{med.nombre} - {label}\nValor actual: {_current_value(med, field)}\n\n{question}\n(/cancelar para salir)",
+        kb,
+    )
 
 
 def _current_value(med: Medication, field: str) -> str:

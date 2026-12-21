@@ -97,6 +97,10 @@ def _handle_message(ctx: Context, message: dict[str, Any]) -> None:
 
 
 def _handle_access_request(ctx: Context, chat_id: int, sender: dict[str, Any]) -> None:
+    if ctx.repo.has_access_request(chat_id):
+        logger.info("Solicitud /start repetida ignorada.")
+        return
+    ctx.repo.record_access_request(chat_id, ctx.now_utc)
     ctx.send(
         chat_id,
         "Hola. Este bot es de acceso restringido.\n"
@@ -117,6 +121,9 @@ def _handle_access_request(ctx: Context, chat_id: int, sender: dict[str, Any]) -
 
 
 def cmd_start(ctx: Context, user: UserProfile) -> None:
+    if user.saludo_enviado:
+        return
+    ctx.repo.save_user(user.with_changes(saludo_enviado=True))
     saludo = f"Hola, {user.nombre}." if user.nombre else "Hola."
     ctx.send(user.chat_id, f"{saludo} Te ayudaré a recordar tus medicamentos.\n\n{views.HELP_TEXT}")
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.models import Medication, slot_code
+from src.models import MAX_REMINDERS_PER_DOSE, Medication, slot_code
 from src.schedule import DoseSlot
 
 Keyboard = dict[str, Any]
@@ -28,7 +28,7 @@ EDITABLE_FIELDS: dict[str, tuple[str, str]] = {
     "intervalo": ("Cada cuántas horas", "¿Cada cuántas horas se toma? (de 1 a 72)"),
     "hora": ("Hora de la primera toma", "Escribe la hora de la primera toma en formato de 24 horas (por ejemplo, 07:00)."),
     "recordatorio": ("Intervalo de recordatorios", "¿Cada cuántos minutos repito el recordatorio? (múltiplo de 5, de 15 a 240)"),
-    "avisos": ("Máximo de recordatorios", "¿Cuántos recordatorios como máximo por toma? (de 1 a 12)"),
+    "avisos": ("Máximo de recordatorios", f"¿Cuántos recordatorios como máximo por toma? (de 1 a {MAX_REMINDERS_PER_DOSE})"),
 }
 
 
@@ -109,6 +109,7 @@ def fmt_slot(programada) -> str:
 # Opciones rápidas del asistente.
 INTERVAL_PRESETS = (6, 8, 12, 24)
 REMINDER_PRESETS = (30, 60, 90)
+AVISOS_PRESETS = tuple(range(1, MAX_REMINDERS_PER_DOSE + 1))
 
 
 def interval_keyboard() -> Keyboard:
@@ -121,3 +122,7 @@ def reminder_keyboard() -> Keyboard:
 
 def urgent_keyboard() -> Keyboard:
     return keyboard([button("Sí", "w:urgente:si"), button("No", "w:urgente:no")])
+
+
+def max_avisos_keyboard() -> Keyboard:
+    return keyboard([button(str(n), f"w:avisos:{n}") for n in AVISOS_PRESETS])

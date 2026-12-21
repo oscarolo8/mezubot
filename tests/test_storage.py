@@ -39,6 +39,7 @@ class TestEntityRoundTrip(unittest.TestCase):
             nombre="Oscar",
             zona_horaria="America/Mexico_City",
             creado_en=datetime(2026, 12, 17, 18, 0, tzinfo=timezone.utc),
+            saludo_enviado=True,
         )
         restored = user_from_entity(user_to_entity(user))
         self.assertEqual(restored, user)
@@ -99,7 +100,8 @@ class TestValidators(unittest.TestCase):
             (parse_intervalo_horas, "0"),
             (parse_recordatorio_horas := parse_recordatorio_min, "10"),
             (parse_recordatorio_horas, "23"),
-            (parse_max_avisos, "15"),
+            (parse_max_avisos, "6"),
+            (parse_max_avisos, "0"),
             (parse_hora, "24:00"),
             (parse_bool, "tal vez"),
         ]:

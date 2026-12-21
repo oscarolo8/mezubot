@@ -19,11 +19,11 @@ class TestReminders(unittest.TestCase):
     def test_reminders_every_90_minutes_until_confirmed(self) -> None:
         self.assertEqual(self.tick(6, 55), 0)
         self.assertEqual(self.tick(7, 0), 1)
-        self.assertIn("Recordatorio 1/6", self.bot.tg.last_text(USER_A))
+        self.assertIn("Recordatorio 1/5", self.bot.tg.last_text(USER_A))
         self.assertEqual(self.bot.tg.buttons(), [("Ya la tomé", "tk:aaaaaa:202612160700")])
         self.assertEqual(self.tick(7, 5), 0)
         self.assertEqual(self.tick(8, 30), 1)
-        self.assertIn("Recordatorio 2/6", self.bot.tg.last_text(USER_A))
+        self.assertIn("Recordatorio 2/5", self.bot.tg.last_text(USER_A))
         self.bot.press(USER_A, "tk:aaaaaa:202612160700", mx(2026, 12, 16, 9))
         self.assertEqual(self.tick(10, 0), 0)
 
@@ -41,7 +41,7 @@ class TestReminders(unittest.TestCase):
 
     def test_missed_timer_does_not_burst(self) -> None:
         self.assertEqual(self.tick(8, 40), 1)
-        self.assertIn("Recordatorio 2/6", self.bot.tg.last_text(USER_A))
+        self.assertIn("Recordatorio 2/5", self.bot.tg.last_text(USER_A))
         self.assertEqual(self.tick(8, 45), 0)
 
     def test_deshacer_resumes_on_next_slot_not_immediately(self) -> None:

@@ -17,11 +17,27 @@ class TestAccess(unittest.TestCase):
         self.assertEqual(self.bot.text(USER_A, "/start", self.now, secret="malo"), 401)
         self.assertEqual(self.bot.tg.sent, [])
 
-    def test_stranger_start_gets_chat_id_and_admin_is_notified(self) -> None:
+    def test_stranger_start_gets_chat_id_and_admin_is_notified_only_once(self) -> None:
         self.assertEqual(self.bot.text(STRANGER, "/start", self.now), 200)
         self.assertIn(str(STRANGER), self.bot.tg.last_text(STRANGER))
         self.assertIn(str(STRANGER), self.bot.tg.last_text(ADMIN))
         self.assertNotIn(STRANGER, self.bot.repo.users)
+        sent_after_first = len(self.bot.tg.sent)
+
+        # Un segundo /start del mismo chat no autorizado se ignora para evitar spam.
+        self.assertEqual(self.bot.text(STRANGER, "/start", self.now), 200)
+        self.assertEqual(len(self.bot.tg.sent), sent_after_first)
+
+    def test_authorized_start_responds_only_once(self) -> None:
+        self.assertEqual(self.bot.text(USER_A, "/start", self.now), 200)
+        self.assertIn("Comandos disponibles", self.bot.tg.last_text(USER_A))
+        sent_after_first = len(self.bot.tg.sent)
+
+        # Un segundo /start no vuelve a responder; /ayuda sigue disponible.
+        self.assertEqual(self.bot.text(USER_A, "/start", self.now), 200)
+        self.assertEqual(len(self.bot.tg.sent), sent_after_first)
+        self.assertEqual(self.bot.text(USER_A, "/ayuda", self.now), 200)
+        self.assertEqual(len(self.bot.tg.sent), sent_after_first + 1)
 
     def test_stranger_other_messages_are_ignored(self) -> None:
         self.assertEqual(self.bot.text(STRANGER, "/nuevo", self.now), 200)
@@ -63,12 +79,18 @@ class TestNewMedicationWizard(unittest.TestCase):
         b.text(USER_A, "47", n)  # no es múltiplo de 5
         self.assertIn("múltiplo de 5", b.tg.last_text(USER_A))
         b.press(USER_A, "w:recordatorio:60", n)
+        b.text(USER_A, "6", n)  # supera el máximo de 5
+        self.assertIn("entre 1 y 5", b.tg.last_text(USER_A))
+        b.press(USER_A, "w:avisos:4", n)
 
         meds = b.repo.list_medications(USER_A)
         self.assertEqual(len(meds), 1)
         med = meds[0]
         self.assertEqual((med.nombre, med.gramaje, med.cantidad), ("Metformina", "500 mg", "1 tableta"))
-        self.assertEqual((med.intervalo_horas, med.hora_inicio, med.urgente, med.recordatorio_min), (12, "07:00", True, 60))
+        self.assertEqual(
+            (med.intervalo_horas, med.hora_inicio, med.urgente, med.recordatorio_min, med.max_avisos),
+            (12, "07:00", True, 60, 4),
+        )
         self.assertEqual(med.ancla.date().isoformat(), "2026-12-15")
         self.assertIn("Próxima toma: 15/12 19:00", b.tg.last_text(USER_A))
         self.assertNotIn(USER_A, b.repo.sessions)

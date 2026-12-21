@@ -10,6 +10,7 @@ from src.config import AppConfig
 from src.models import DoseRecord, Medication, Session, UserProfile
 
 USERS_PARTITION = "usuarios"
+ACCESS_REQUESTS_PARTITION = "solicitudes"
 SESSION_ROW = "actual"
 
 
@@ -18,6 +19,8 @@ class Repository(Protocol):
 
     def get_user(self, chat_id: int) -> UserProfile | None: ...
     def save_user(self, user: UserProfile) -> None: ...
+    def has_access_request(self, chat_id: int) -> bool: ...
+    def record_access_request(self, chat_id: int, requested_at_utc: datetime) -> None: ...
 
     def list_medications(self, chat_id: int) -> list[Medication]: ...
     def get_medication(self, chat_id: int, med_id: str) -> Medication | None: ...
@@ -79,6 +82,7 @@ def user_to_entity(user: UserProfile) -> dict[str, Any]:
         "nombre": user.nombre,
         "zona_horaria": user.zona_horaria,
         "creado_en": format_utc(user.creado_en),
+        "saludo_enviado": user.saludo_enviado,
     }
 
 
@@ -88,6 +92,7 @@ def user_from_entity(entity: dict[str, Any]) -> UserProfile:
         nombre=entity.get("nombre", ""),
         zona_horaria=entity.get("zona_horaria", "America/Mexico_City"),
         creado_en=parse_utc(entity.get("creado_en")) or datetime.now(timezone.utc),
+        saludo_enviado=bool(entity.get("saludo_enviado", False)),
     )
 
 
@@ -251,6 +256,19 @@ class TableRepository:
 
     def save_user(self, user: UserProfile) -> None:
         self._upsert("usuarios", user_to_entity(user))
+
+    def has_access_request(self, chat_id: int) -> bool:
+        return self._get("usuarios", ACCESS_REQUESTS_PARTITION, str(chat_id)) is not None
+
+    def record_access_request(self, chat_id: int, requested_at_utc: datetime) -> None:
+        self._upsert(
+            "usuarios",
+            {
+                "PartitionKey": ACCESS_REQUESTS_PARTITION,
+                "RowKey": str(chat_id),
+                "solicitado_en": format_utc(requested_at_utc),
+            },
+        )
 
     # medicamentos
     def list_medications(self, chat_id: int) -> list[Medication]:

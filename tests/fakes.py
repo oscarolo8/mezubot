@@ -51,7 +51,7 @@ def make_med(chat_id: int = USER_A, med_id: str = "aaaaaa", **overrides: Any) ->
         ancla=datetime(2026, 12, 15, 7, 0),
         urgente=False,
         recordatorio_min=90,
-        max_avisos=6,
+        max_avisos=5,
         creado_en=datetime(2026, 12, 15, tzinfo=timezone.utc),
     )
     values.update(overrides)
@@ -61,6 +61,7 @@ def make_med(chat_id: int = USER_A, med_id: str = "aaaaaa", **overrides: Any) ->
 class InMemoryRepository:
     def __init__(self) -> None:
         self.users: dict[int, UserProfile] = {}
+        self.access_requests: set[int] = set()
         self.meds: dict[tuple[int, str], Medication] = {}
         self.doses: dict[tuple[int, str], DoseRecord] = {}
         self.sessions: dict[int, Session] = {}
@@ -70,6 +71,13 @@ class InMemoryRepository:
 
     def save_user(self, user: UserProfile) -> None:
         self.users[user.chat_id] = user
+
+    def has_access_request(self, chat_id: int) -> bool:
+        return chat_id in self.access_requests
+
+    def record_access_request(self, chat_id: int, requested_at_utc: datetime) -> None:
+        del requested_at_utc
+        self.access_requests.add(chat_id)
 
     def list_medications(self, chat_id: int) -> list[Medication]:
         return [m for (c, _), m in self.meds.items() if c == chat_id]

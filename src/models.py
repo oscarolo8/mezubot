@@ -9,6 +9,7 @@ from datetime import date, datetime
 from typing import Any
 
 MAX_MEDICATIONS_PER_USER = 20
+MAX_REMINDERS_PER_DOSE = 5
 
 ESTADO_PENDIENTE = "pendiente"
 ESTADO_CONFIRMADA = "confirmada"
@@ -22,6 +23,10 @@ class UserProfile:
     nombre: str
     zona_horaria: str
     creado_en: datetime
+    saludo_enviado: bool = False
+
+    def with_changes(self, **changes: Any) -> UserProfile:
+        return replace(self, **changes)
 
 
 @dataclass(frozen=True)
@@ -37,7 +42,7 @@ class Medication:
     ancla: datetime  # Fecha y hora local (naive) de referencia del horario.
     urgente: bool = False
     recordatorio_min: int = 90
-    max_avisos: int = 6
+    max_avisos: int = MAX_REMINDERS_PER_DOSE
     activo: bool = True
     fecha_inicio: date | None = None  # Tomas temporales (futuro).
     fecha_fin: date | None = None
@@ -183,7 +188,13 @@ def parse_recordatorio_min(value: str) -> int:
 
 
 def parse_max_avisos(value: str) -> int:
-    return _parse_int(value, "El máximo de recordatorios", 1, 12, ("avisos", "aviso"))
+    return _parse_int(
+        value,
+        "El máximo de recordatorios",
+        1,
+        MAX_REMINDERS_PER_DOSE,
+        ("recordatorios", "recordatorio", "avisos", "aviso"),
+    )
 
 
 _HORA_RE = re.compile(r"^(\d{1,2})(?:[:.](\d{2}))?\s*(?:h|hrs)?$")
