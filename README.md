@@ -2,7 +2,7 @@
 
 **mezubot** es un bot de **Telegram** serverless construido sobre **Azure Functions (Python 3.13, Flex Consumption)** y **Azure Table Storage** para gestionar y recordar la toma de medicamentos de múltiples usuarios autorizados.
 
-## Características actuales (Versión 1.2)
+## Características actuales (Versión 1.3)
 
 - **Multiusuario con control de acceso por desarrollador:** lista de `chat_id` permitidos (`TELEGRAM_ALLOWED_CHAT_IDS`) más notificación automática al administrador (`TELEGRAM_ADMIN_CHAT_ID`) la primera vez que un usuario nuevo envía `/start` (los `/start` repetidos se ignoran para evitar spam).
 - **Gestión completa de medicamentos desde Telegram:**
@@ -42,6 +42,7 @@ Copia `.env.example` a `.env` (excluido de Git y de Azure mediante `.gitignore` 
 - `TELEGRAM_ADMIN_CHAT_ID`: `chat_id` del administrador/desarrollador (siempre tiene acceso y recibe solicitudes).
 - `APP_TIMEZONE`: Zona horaria predeterminada (`America/Mexico_City`).
 - `TABLE_PREFIX`: Prefijo alfanumérico opcional para las tablas de almacenamiento.
+- `TELEGRAM_BOT_USERNAME`: *(Opcional)* `@usuario` del bot sin `@` para generar enlaces de invitación (si se omite, se consulta automáticamente con `getMe`).
 
 ## Pruebas unitarias
 
@@ -53,7 +54,6 @@ python3 -m unittest discover -s tests -v
 
 ## Preparado para próximas iteraciones
 
-El diseño en [azure-telegram_med.md](azure-telegram_med.md) y el modelo de datos ya contemplan:
-1. **Tomas temporales** (`fecha_inicio` y `fecha_fin` ya soportadas en el motor de horarios).
-2. **Reportes semanales** (consultas por rango UTC en `list_doses` y estado persistido por toma).
-3. **Contactos de emergencia** (bandera `urgente`, conteo de `avisos_enviados` y punto de extensión en el timer).
+El modelo de datos y el motor de horarios ya dejan base lista para:
+1. **Tomas temporales** (`fecha_inicio` y `fecha_fin` ya soportadas en el cálculo de horarios; solo falta capturarlas en el asistente `/nuevo`).
+2. **Despliegue automático con GitHub Actions** y **panel web** opcional.
