@@ -81,6 +81,13 @@ class TestEmergencyContactsFlow(unittest.TestCase):
         self.assertIn("caducó", b.tg.last_text(STRANGER))
         self.assertEqual(b.repo.list_contacts(USER_A), [])
 
+    def test_stranger_invalid_or_unknown_invite_is_silently_ignored(self) -> None:
+        b, n = self.bot, self.now
+        sent_before = len(b.tg.sent)
+        self.assertEqual(b.text(STRANGER, "/start inv_nohex!", n), 200)
+        self.assertEqual(b.text(STRANGER, "/start inv_000000000000", n), 200)
+        self.assertEqual(len(b.tg.sent), sent_before)
+
     def test_emergency_alert_fires_once_after_grace_and_survives_blocked_contact(self) -> None:
         b = self.bot
         b.repo.save_medication(make_med(urgente=True, max_avisos=2, recordatorio_min=60))

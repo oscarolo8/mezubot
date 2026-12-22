@@ -141,13 +141,20 @@ def _handle_access_request(ctx: Context, chat_id: int, sender: dict[str, Any]) -
 def _handle_invite_redemption(
     ctx: Context, contact_chat_id: int, sender: dict[str, Any], code: str
 ) -> None:
+    is_allowed = ctx.config.is_allowed(contact_chat_id)
     if not is_valid_invite_code(code):
-        ctx.send(contact_chat_id, "Este enlace de invitación no es válido.")
+        if is_allowed:
+            ctx.send(contact_chat_id, "Este enlace de invitación no es válido.")
+        else:
+            logger.info("Intento de invitación con formato inválido ignorado.")
         return
 
     invite = ctx.repo.get_invite(code)
     if invite is None:
-        ctx.send(contact_chat_id, "Este enlace de invitación ya fue usado o no es válido.")
+        if is_allowed:
+            ctx.send(contact_chat_id, "Este enlace de invitación ya fue usado o no es válido.")
+        else:
+            logger.info("Intento de invitación inexistente ignorado.")
         return
 
     # Código de un solo uso: se elimina en cuanto se consume.
@@ -169,7 +176,7 @@ def _handle_invite_redemption(
         ctx.send(contact_chat_id, "El paciente ya alcanzó el límite de contactos de emergencia.")
         return
 
-    nombre = str(sender.get("first_name") or "").strip()[:50] or f"Contacto {contact_chat_id}"
+    nombre = " ".join(str(sender.get("first_name") or "").split())[:50] or f"Contacto {contact_chat_id}"
     username = f" (@{sender['username']})" if sender.get("username") else ""
     contact = EmergencyContact(
         patient_chat_id=invite.patient_chat_id,

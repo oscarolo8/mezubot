@@ -51,8 +51,3 @@ El proyecto incluye una suite de pruebas sin dependencias de red ni de Azure (us
 ```bash
 python3 -m unittest discover -s tests -v
 ```
-
-## Preparado para próximas iteraciones
-
-El modelo de datos y el motor de horarios ya dejan base lista para:
-1. **Tomas temporales** (`fecha_inicio` y `fecha_fin` ya soportadas en el cálculo de horarios; solo falta capturarlas en el asistente `/nuevo`).
