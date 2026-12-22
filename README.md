@@ -9,7 +9,7 @@
   - Asistente paso a paso (`/nuevo`, 8 pasos) para capturar nombre, gramaje, cantidad por toma, intervalo en horas (`1..72`), hora de primera toma, urgencia (`Sí`/`No`), intervalo de recordatorios (`15..240` min en múltiplos de 5) y máximo de recordatorios por toma (`1..5`).
   - Panel interactivo (`/medicamentos`) con botones en línea para editar cualquier campo, pausar/reactivar o eliminar medicamentos.
 - **Recordatorios inteligentes, agrupados e idempotentes:**
-  - Si dos o más medicamentos coinciden en el mismo horario de recordatorio, se envían en **un solo mensaje** con `💊` y un botón independiente por medicamento (confirmar uno conserva los botones pendientes).
+  - Si dos o más medicamentos coinciden en el mismo horario de recordatorio, se envían en **un solo mensaje** con un botón independiente por medicamento (confirmar uno conserva los botones pendientes).
   - Ventanas dinámicas sin traslape (`[programada - intervalo/3, programada + 2*intervalo/3)`).
   - Seguimiento de `avisos_enviados` en Table Storage para evitar duplicados o ráfagas.
 - **Contactos de emergencia por enlace de invitación (`/contactos`):**
@@ -56,4 +56,3 @@ python3 -m unittest discover -s tests -v
 
 El modelo de datos y el motor de horarios ya dejan base lista para:
 1. **Tomas temporales** (`fecha_inicio` y `fecha_fin` ya soportadas en el cálculo de horarios; solo falta capturarlas en el asistente `/nuevo`).
-2. **Despliegue automático con GitHub Actions** y **panel web** opcional.
