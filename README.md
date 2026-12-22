@@ -8,11 +8,14 @@
 - **Gestión completa de medicamentos desde Telegram:**
   - Asistente paso a paso (`/nuevo`, 8 pasos) para capturar nombre, gramaje, cantidad por toma, intervalo en horas (`1..72`), hora de primera toma, urgencia (`Sí`/`No`), intervalo de recordatorios (`15..240` min en múltiplos de 5) y máximo de recordatorios por toma (`1..5`).
   - Panel interactivo (`/medicamentos`) con botones en línea para editar cualquier campo, pausar/reactivar o eliminar medicamentos.
-- **Recordatorios inteligentes e idempotentes:**
+- **Recordatorios inteligentes, agrupados e idempotentes:**
+  - Si dos o más medicamentos coinciden en el mismo horario de recordatorio, se envían en **un solo mensaje** con `💊` y un botón independiente por medicamento (confirmar uno conserva los botones pendientes).
   - Ventanas dinámicas sin traslape (`[programada - intervalo/3, programada + 2*intervalo/3)`).
-  - Seguimiento de `avisos_enviados` en Table Storage para evitar duplicados o ráfagas si un ciclo del timer se retrasa.
-  - Botón *"Ya la tomé"* vinculado a su toma específica, confirmación múltiple en `/tome` y reversión segura con `/deshacer`.
-- **Aislamiento de datos:** particionado por `chat_id` en 4 tablas (`usuarios`, `medicamentos`, `tomas`, `sesiones`), compatible tanto con *Connection String* como con *Managed Identity*.
+  - Seguimiento de `avisos_enviados` en Table Storage para evitar duplicados o ráfagas.
+- **Contactos de emergencia por enlace de invitación (`/contactos`):**
+  - Enlaces de un solo uso con vigencia de 24 h, confirmación explícita del paciente antes de activarse, tope de 3 contactos por paciente y aislamiento de rol.
+  - Alertas automáticas tras agotar avisos urgentes (+30 min de margen de gracia) y envío del **reporte semanal en PDF** (lunes 09:00 `America/Mexico_City`, o bajo demanda con `/reporte`).
+- **Aislamiento de datos:** particionado por `chat_id` en 5 tablas (`usuarios`, `medicamentos`, `tomas`, `sesiones`, `contactos`), compatible tanto con *Connection String* como con *Managed Identity*.
 
 ## Comandos del bot
 
@@ -24,6 +27,8 @@
 | `/tome` | Confirma tomas pendientes en la ventana actual |
 | `/estado` | Consulta el estado actual y la próxima toma de cada medicamento |
 | `/deshacer` | Anula una confirmación de la ventana actual |
+| `/contactos` | Invita, aprueba, configura o elimina contactos de emergencia |
+| `/reporte` | Genera y envía tu reporte semanal de adherencia en PDF |
 | `/cancelar` | Cancela el asistente de alta o edición en curso |
 | `/ayuda` | Muestra los comandos disponibles |
 

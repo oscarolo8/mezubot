@@ -29,6 +29,7 @@ class AppConfig:
     storage_connection_string: str | None
     storage_table_uri: str | None
     storage_client_id: str | None = None
+    bot_username: str | None = None
 
     def is_allowed(self, chat_id: object) -> bool:
         """Indica si un `chat_id` tiene acceso al bot (el administrador siempre lo tiene)."""
@@ -94,6 +95,7 @@ class AppConfig:
                 table_uri = f"https://{account_name}.table.core.windows.net"
 
         client_id = source.get("AzureWebJobsStorage__clientId", "").strip() or None
+        bot_username = source.get("TELEGRAM_BOT_USERNAME", "").strip().lstrip("@") or None
 
         if not conn_str and not table_uri:
             raise ValueError(
@@ -112,6 +114,7 @@ class AppConfig:
             storage_connection_string=conn_str,
             storage_table_uri=table_uri,
             storage_client_id=client_id,
+            bot_username=bot_username,
         )
 
 

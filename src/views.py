@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.models import MAX_REMINDERS_PER_DOSE, Medication, slot_code
+from src.models import EmergencyContact, MAX_REMINDERS_PER_DOSE, Medication, slot_code
 from src.schedule import DoseSlot
 
 Keyboard = dict[str, Any]
@@ -16,6 +16,8 @@ HELP_TEXT = (
     "/tome - Confirmar las tomas pendientes\n"
     "/estado - Ver el estado de tus tomas\n"
     "/deshacer - Anular una confirmación\n"
+    "/contactos - Gestionar contactos de emergencia\n"
+    "/reporte - Generar tu reporte semanal en PDF\n"
     "/cancelar - Cancelar el asistente en curso\n"
     "/ayuda - Mostrar esta ayuda"
 )
@@ -90,16 +92,90 @@ def delete_confirm_keyboard(med: Medication) -> Keyboard:
 
 
 def confirm_dose_keyboard(med_id: str, slot: DoseSlot) -> Keyboard:
-    return keyboard([button("Ya la tomé", f"tk:{med_id}:{slot_code(slot.programada)}")])
+    return keyboard([button("💊 Ya la tomé", f"tk:{med_id}:{slot_code(slot.programada)}")])
 
 
 def reminder_text(med: Medication, slot: DoseSlot, numero: int) -> str:
-    header = "URGENTE - " if med.urgente else ""
+    header = "💊 URGENTE - " if med.urgente else "💊 "
     return (
         f"{header}Recordatorio {numero}/{med.max_avisos}\n"
         f"Es hora de tomar {med_title(med)} ({med.cantidad}).\n"
         f"Toma programada: {fmt_slot(slot.programada)}"
     )
+
+
+def grouped_reminder_text(items: list[tuple[Medication, DoseSlot, int]]) -> str:
+    has_urgent = any(med.urgente for med, _, _ in items)
+    header = "💊 URGENTE - Recordatorio de tus medicamentos" if has_urgent else "💊 Recordatorio de tus medicamentos"
+    lines = [header, ""]
+    for med, slot, numero in items:
+        flag = " [URGENTE]" if med.urgente else ""
+        lines.append(
+            f"• {med_title(med)} ({med.cantidad}){flag} — {fmt_slot(slot.programada)} ({numero}/{med.max_avisos})"
+        )
+    return "\n".join(lines)
+
+
+def grouped_reminder_keyboard(items: list[tuple[Medication, DoseSlot, int]]) -> Keyboard:
+    rows = [
+        [button(f"💊 Tomé {med.nombre}", f"tk:{med.med_id}:{slot_code(slot.programada)}")]
+        for med, slot, _ in items
+    ]
+    rows.append([button("✅ Confirmar todas", "tkall")])
+    return keyboard(*rows)
+
+
+def emergency_alert_text(patient_name: str, med: Medication, slot: DoseSlot) -> str:
+    who = patient_name or "Tu contacto"
+    return (
+        f"⚠️ Alerta de emergencia — Paciente: {who}\n\n"
+        f"No se ha confirmado la toma urgente de {med_title(med)} ({med.cantidad}), "
+        f"programada para las {fmt_slot(slot.programada)}, tras {med.max_avisos} recordatorios."
+    )
+
+
+def contact_summary(contact: EmergencyContact) -> str:
+    estado = "Activo" if contact.activo else "Pendiente de tu aprobación"
+    return "\n".join(
+        [
+            f"Contacto: {contact.nombre or contact.contact_chat_id}",
+            f"Estado: {estado}",
+            f"Alertas de retraso (urgentes): {yes_no(contact.notificar_retrasos)}",
+            f"Reporte semanal (PDF): {yes_no(contact.notificar_reportes)}",
+        ]
+    )
+
+
+def contact_list_keyboard(contacts: list[EmergencyContact], can_add: bool) -> Keyboard:
+    rows = [
+        [button(("" if c.activo else "(pendiente) ") + (c.nombre or str(c.contact_chat_id)), f"c:{c.contact_id}")]
+        for c in contacts
+    ]
+    if can_add:
+        rows.append([button("+ Invitar contacto", "cnew")])
+    return keyboard(*rows)
+
+
+def contact_detail_keyboard(contact: EmergencyContact) -> Keyboard:
+    cid = contact.contact_id
+    rows = []
+    if not contact.activo:
+        rows.append([button("✅ Aprobar contacto", f"ca:{cid}"), button("❌ Rechazar", f"cr:{cid}")])
+    else:
+        rows.append([button(f"Retrasos: {yes_no(contact.notificar_retrasos)}", f"ctd:{cid}")])
+        rows.append([button(f"Reporte semanal: {yes_no(contact.notificar_reportes)}", f"ctr:{cid}")])
+        rows.append([button("Eliminar contacto", f"cd:{cid}")])
+    rows.append([button("« Volver a contactos", "cl")])
+    return keyboard(*rows)
+
+
+def contact_approval_keyboard(contact: EmergencyContact) -> Keyboard:
+    cid = contact.contact_id
+    return keyboard([button("✅ Aprobar contacto", f"ca:{cid}"), button("❌ Rechazar", f"cr:{cid}")])
+
+
+def contact_delete_confirm_keyboard(contact: EmergencyContact) -> Keyboard:
+    return keyboard([button("Sí, eliminar", f"cdy:{contact.contact_id}"), button("No", f"c:{contact.contact_id}")])
 
 
 def fmt_slot(programada) -> str:

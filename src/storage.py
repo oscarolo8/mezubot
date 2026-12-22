@@ -7,10 +7,18 @@ from datetime import date, datetime, timezone
 from typing import Any, Protocol
 
 from src.config import AppConfig
-from src.models import DoseRecord, Medication, Session, UserProfile
+from src.models import (
+    ContactInvite,
+    DoseRecord,
+    EmergencyContact,
+    Medication,
+    Session,
+    UserProfile,
+)
 
 USERS_PARTITION = "usuarios"
 ACCESS_REQUESTS_PARTITION = "solicitudes"
+INVITES_PARTITION = "invitaciones"
 SESSION_ROW = "actual"
 
 
@@ -34,6 +42,15 @@ class Repository(Protocol):
     def get_session(self, chat_id: int) -> Session | None: ...
     def save_session(self, session: Session) -> None: ...
     def clear_session(self, chat_id: int) -> None: ...
+
+    def list_contacts(self, patient_chat_id: int) -> list[EmergencyContact]: ...
+    def get_contact(self, patient_chat_id: int, contact_id: str) -> EmergencyContact | None: ...
+    def save_contact(self, contact: EmergencyContact) -> None: ...
+    def delete_contact(self, patient_chat_id: int, contact_id: str) -> None: ...
+
+    def get_invite(self, code: str) -> ContactInvite | None: ...
+    def save_invite(self, invite: ContactInvite) -> None: ...
+    def delete_invite(self, code: str) -> None: ...
 
 
 # ------------------------------------------------------------- formato de fechas
@@ -146,6 +163,7 @@ def dose_to_entity(dose: DoseRecord) -> dict[str, Any]:
         "avisos_enviados": dose.avisos_enviados,
         "ultimo_aviso_en": format_utc(dose.ultimo_aviso_en),
         "confirmada_en": format_utc(dose.confirmada_en),
+        "alerta_emergencia_enviada": dose.alerta_emergencia_enviada,
     }
 
 
@@ -160,6 +178,7 @@ def dose_from_entity(entity: dict[str, Any]) -> DoseRecord:
         avisos_enviados=int(entity.get("avisos_enviados", 0)),
         ultimo_aviso_en=parse_utc(entity.get("ultimo_aviso_en")),
         confirmada_en=parse_utc(entity.get("confirmada_en")),
+        alerta_emergencia_enviada=bool(entity.get("alerta_emergencia_enviada", False)),
     )
 
 
@@ -181,6 +200,53 @@ def session_from_entity(entity: dict[str, Any]) -> Session:
         paso=entity["paso"],
         datos=json.loads(entity.get("datos") or "{}"),
         actualizado_en=parse_utc(entity.get("actualizado_en")),
+    )
+
+
+def contact_to_entity(contact: EmergencyContact) -> dict[str, Any]:
+    return {
+        "PartitionKey": str(contact.patient_chat_id),
+        "RowKey": contact.contact_id,
+        "contact_chat_id": str(contact.contact_chat_id),
+        "nombre": contact.nombre,
+        "notificar_retrasos": contact.notificar_retrasos,
+        "notificar_reportes": contact.notificar_reportes,
+        "activo": contact.activo,
+        "creado_en": format_utc(contact.creado_en),
+    }
+
+
+def contact_from_entity(entity: dict[str, Any]) -> EmergencyContact:
+    return EmergencyContact(
+        patient_chat_id=int(entity["PartitionKey"]),
+        contact_id=entity["RowKey"],
+        contact_chat_id=int(entity["contact_chat_id"]),
+        nombre=entity.get("nombre", ""),
+        notificar_retrasos=bool(entity.get("notificar_retrasos", True)),
+        notificar_reportes=bool(entity.get("notificar_reportes", True)),
+        activo=bool(entity.get("activo", False)),
+        creado_en=parse_utc(entity.get("creado_en")),
+    )
+
+
+def invite_to_entity(invite: ContactInvite) -> dict[str, Any]:
+    return {
+        "PartitionKey": INVITES_PARTITION,
+        "RowKey": invite.code,
+        "patient_chat_id": str(invite.patient_chat_id),
+        "patient_nombre": invite.patient_nombre,
+        "expira_en": format_utc(invite.expira_en),
+        "creado_en": format_utc(invite.creado_en),
+    }
+
+
+def invite_from_entity(entity: dict[str, Any]) -> ContactInvite:
+    return ContactInvite(
+        code=entity["RowKey"],
+        patient_chat_id=int(entity["patient_chat_id"]),
+        patient_nombre=entity.get("patient_nombre", ""),
+        expira_en=parse_utc(entity.get("expira_en")) or datetime.now(timezone.utc),
+        creado_en=parse_utc(entity.get("creado_en")),
     )
 
 
@@ -216,6 +282,7 @@ class TableRepository:
             "medicamentos": f"{prefix}medicamentos",
             "tomas": f"{prefix}tomas",
             "sesiones": f"{prefix}sesiones",
+            "contactos": f"{prefix}contactos",
         }
         self._clients: dict[str, Any] = {}
 
@@ -317,3 +384,34 @@ class TableRepository:
 
     def clear_session(self, chat_id: int) -> None:
         self._delete("sesiones", str(chat_id), SESSION_ROW)
+
+    # contactos e invitaciones
+    def list_contacts(self, patient_chat_id: int) -> list[EmergencyContact]:
+        entities = self._table("contactos").query_entities(
+            "PartitionKey eq @pk", parameters={"pk": str(patient_chat_id)}
+        )
+        contacts = [contact_from_entity(dict(e)) for e in entities]
+        return sorted(
+            contacts,
+            key=lambda c: (c.creado_en or datetime.min.replace(tzinfo=timezone.utc), c.contact_id),
+        )
+
+    def get_contact(self, patient_chat_id: int, contact_id: str) -> EmergencyContact | None:
+        entity = self._get("contactos", str(patient_chat_id), contact_id)
+        return contact_from_entity(entity) if entity else None
+
+    def save_contact(self, contact: EmergencyContact) -> None:
+        self._upsert("contactos", contact_to_entity(contact))
+
+    def delete_contact(self, patient_chat_id: int, contact_id: str) -> None:
+        self._delete("contactos", str(patient_chat_id), contact_id)
+
+    def get_invite(self, code: str) -> ContactInvite | None:
+        entity = self._get("contactos", INVITES_PARTITION, code)
+        return invite_from_entity(entity) if entity else None
+
+    def save_invite(self, invite: ContactInvite) -> None:
+        self._upsert("contactos", invite_to_entity(invite))
+
+    def delete_invite(self, code: str) -> None:
+        self._delete("contactos", INVITES_PARTITION, code)

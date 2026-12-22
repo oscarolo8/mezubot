@@ -19,6 +19,8 @@ BOT_COMMANDS = [
     {"command": "tome", "description": "Confirmar tomas pendientes"},
     {"command": "estado", "description": "Ver estado y próximas tomas"},
     {"command": "deshacer", "description": "Anular una confirmación reciente"},
+    {"command": "contactos", "description": "Gestionar contactos de emergencia"},
+    {"command": "reporte", "description": "Generar tu reporte semanal en PDF"},
     {"command": "cancelar", "description": "Cancelar el asistente en curso"},
     {"command": "ayuda", "description": "Mostrar ayuda y comandos"},
 ]

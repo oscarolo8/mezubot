@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 from src.config import AppConfig
 from src.handlers import handle_webhook
-from src.models import DoseRecord, Medication, Session, UserProfile
+from src.models import ContactInvite, DoseRecord, EmergencyContact, Medication, Session, UserProfile
 
 MX_TZ = ZoneInfo("America/Mexico_City")
 SECRET = "secreto-super-seguro"
@@ -65,6 +65,8 @@ class InMemoryRepository:
         self.meds: dict[tuple[int, str], Medication] = {}
         self.doses: dict[tuple[int, str], DoseRecord] = {}
         self.sessions: dict[int, Session] = {}
+        self.contacts: dict[tuple[int, str], EmergencyContact] = {}
+        self.invites: dict[str, ContactInvite] = {}
 
     def get_user(self, chat_id: int) -> UserProfile | None:
         return self.users.get(chat_id)
@@ -112,6 +114,27 @@ class InMemoryRepository:
     def clear_session(self, chat_id: int) -> None:
         self.sessions.pop(chat_id, None)
 
+    def list_contacts(self, patient_chat_id: int) -> list[EmergencyContact]:
+        return [c for (p, _), c in self.contacts.items() if p == patient_chat_id]
+
+    def get_contact(self, patient_chat_id: int, contact_id: str) -> EmergencyContact | None:
+        return self.contacts.get((patient_chat_id, contact_id))
+
+    def save_contact(self, contact: EmergencyContact) -> None:
+        self.contacts[(contact.patient_chat_id, contact.contact_id)] = contact
+
+    def delete_contact(self, patient_chat_id: int, contact_id: str) -> None:
+        self.contacts.pop((patient_chat_id, contact_id), None)
+
+    def get_invite(self, code: str) -> ContactInvite | None:
+        return self.invites.get(code)
+
+    def save_invite(self, invite: ContactInvite) -> None:
+        self.invites[invite.code] = invite
+
+    def delete_invite(self, code: str) -> None:
+        self.invites.pop(code, None)
+
     def confirmed_keys(self, chat_id: int) -> set[str]:
         return {k for (c, k), d in self.doses.items() if c == chat_id and d.confirmada}
 
@@ -119,17 +142,29 @@ class InMemoryRepository:
 @dataclass
 class FakeTelegram:
     sent: list[dict[str, Any]] = field(default_factory=list)
+    documents: list[dict[str, Any]] = field(default_factory=list)
     answers: list[dict[str, Any]] = field(default_factory=list)
     edits: list[dict[str, Any]] = field(default_factory=list)
+    bot_username: str = "mezubot_test"
 
     def send_message(self, chat_id: int, text: str, reply_markup: dict[str, Any] | None = None) -> None:
         self.sent.append({"chat_id": chat_id, "text": text, "reply_markup": reply_markup})
+
+    def send_document(
+        self, chat_id: int, filename: str, content: bytes, caption: str | None = None
+    ) -> None:
+        self.documents.append(
+            {"chat_id": chat_id, "filename": filename, "content": content, "caption": caption}
+        )
 
     def answer_callback_query(self, callback_query_id: str, text: str | None = None) -> None:
         self.answers.append({"id": callback_query_id, "text": text})
 
     def edit_message_text(self, chat_id: int, message_id: int, text: str, reply_markup: dict[str, Any] | None = None) -> None:
         self.edits.append({"chat_id": chat_id, "message_id": message_id, "text": text, "reply_markup": reply_markup})
+
+    def get_bot_username(self) -> str | None:
+        return self.bot_username
 
     def last_text(self, chat_id: int | None = None) -> str:
         items = [m for m in self.sent if chat_id is None or m["chat_id"] == chat_id]
@@ -168,14 +203,27 @@ class BotHarness:
             secret,
         )
 
-    def press(self, chat_id: int, data: str, now_utc: datetime, message_id: int = 42) -> int:
+    def press(
+        self,
+        chat_id: int,
+        data: str,
+        now_utc: datetime,
+        message_id: int = 42,
+        reply_markup: dict[str, Any] | None = None,
+        text: str = "",
+    ) -> int:
+        msg: dict[str, Any] = {"message_id": message_id, "chat": {"id": chat_id}}
+        if reply_markup is not None:
+            msg["reply_markup"] = reply_markup
+        if text:
+            msg["text"] = text
         return self._post(
             {
                 "callback_query": {
                     "id": f"cb-{self._update_id}",
                     "from": {"id": chat_id, "first_name": "Ana"},
                     "data": data,
-                    "message": {"message_id": message_id, "chat": {"id": chat_id}},
+                    "message": msg,
                 }
             },
             now_utc,

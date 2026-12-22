@@ -10,6 +10,7 @@ from typing import Any
 
 MAX_MEDICATIONS_PER_USER = 20
 MAX_REMINDERS_PER_DOSE = 5
+MAX_CONTACTS_PER_USER = 3
 
 ESTADO_PENDIENTE = "pendiente"
 ESTADO_CONFIRMADA = "confirmada"
@@ -69,6 +70,7 @@ class DoseRecord:
     avisos_enviados: int = 0
     ultimo_aviso_en: datetime | None = None
     confirmada_en: datetime | None = None
+    alerta_emergencia_enviada: bool = False
 
     @property
     def key(self) -> str:
@@ -93,14 +95,51 @@ class Session:
     actualizado_en: datetime | None = None
 
 
+@dataclass(frozen=True)
+class EmergencyContact:
+    """Contacto de emergencia vinculado a un paciente."""
+
+    patient_chat_id: int
+    contact_id: str
+    contact_chat_id: int
+    nombre: str
+    notificar_retrasos: bool = True
+    notificar_reportes: bool = True
+    activo: bool = False  # Queda activo cuando el paciente aprueba la vinculación.
+    creado_en: datetime | None = None
+
+    def with_changes(self, **changes: Any) -> EmergencyContact:
+        return replace(self, **changes)
+
+
+@dataclass(frozen=True)
+class ContactInvite:
+    """Invitación temporal de un solo uso para vincular un contacto de emergencia."""
+
+    code: str
+    patient_chat_id: int
+    patient_nombre: str
+    expira_en: datetime
+    creado_en: datetime | None = None
+
+
 # --------------------------------------------------------------------------- llaves
 
 _DOSE_KEY_RE = re.compile(r"^([a-f0-9]{6})_(\d{12})$")
 _MED_ID_RE = re.compile(r"^[a-f0-9]{6}$")
+_INVITE_CODE_RE = re.compile(r"^[a-f0-9]{12}$")
 
 
 def new_med_id() -> str:
     return secrets.token_hex(3)
+
+
+def new_invite_code() -> str:
+    return secrets.token_hex(6)
+
+
+def is_valid_invite_code(value: str) -> bool:
+    return bool(_INVITE_CODE_RE.match(value))
 
 
 def is_valid_med_id(value: str) -> bool:
