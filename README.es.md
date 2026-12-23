@@ -64,10 +64,4 @@ Generar un reporte semanal PDF de ejemplo en local (español o inglés):
 python3 scripts/analysis.py --demo --lang es -o reporte_semanal_demo.pdf
 ```
 
-## Preparado para próximas iteraciones
-
-El modelo de datos y el motor de horarios ya dejan base lista para:
-1. **Tomas temporales** (`fecha_inicio` y `fecha_fin` ya soportadas en el cálculo de horarios; solo falta capturarlas en el asistente `/nuevo`).
-2. **Despliegue automático con GitHub Actions** y **panel web** opcional.
-
 > **Aviso:** mezubot es un proyecto personal de aprendizaje, no un dispositivo médico. No sustituye alarmas ni las indicaciones de tu médico.

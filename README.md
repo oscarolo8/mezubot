@@ -65,10 +65,4 @@ Generate a sample weekly PDF report locally (in English or Spanish):
 python3 scripts/analysis.py --demo --lang en -o weekly_report_demo.pdf
 ```
 
-## Roadmap
-
-The data model and schedule engine are already prepared for:
-1. **Temporary prescriptions** (`fecha_inicio` and `fecha_fin` are already supported in the scheduling engine; only wizard capture remains).
-2. **Automated deployment with GitHub Actions** and an optional **web dashboard**.
-
 > **Disclaimer:** mezubot is a personal learning project, not a medical device. It does not replace alarms or your doctor's instructions.
