@@ -27,7 +27,7 @@ from src.schedule import local_naive_to_utc  # noqa: E402
 from src.storage import TableRepository  # noqa: E402
 
 
-def _build_demo_pdf(output_path: Path) -> None:
+def _build_demo_pdf(output_path: Path, lang: str = "es") -> None:
     tz = "America/Mexico_City"
     end_date = date(2026, 12, 21)
     start_date = end_date - timedelta(days=7)
@@ -131,8 +131,8 @@ def _build_demo_pdf(output_path: Path) -> None:
         for rec in doses[:-3]
     ]
 
-    data = build_weekly_report_data("Oscar", tz, meds, doses, prev_doses, end_date)
-    output_path.write_bytes(render_weekly_report_pdf(data))
+    data = build_weekly_report_data("Oscar", tz, meds, doses, prev_doses, end_date, lang=lang)
+    output_path.write_bytes(render_weekly_report_pdf(data, lang=lang))
     print(f"Reporte demo generado en: {output_path} ({output_path.stat().st_size} bytes)")
 
 
@@ -140,18 +140,19 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Genera el reporte semanal PDF de mezubot.")
     parser.add_argument("--demo", action="store_true", help="Genera un PDF de ejemplo con datos simulados.")
     parser.add_argument("--chat-id", type=int, help="chat_id del usuario a consultar en Azure Table Storage.")
+    parser.add_argument("--lang", choices=["es", "en"], default="es", help="Idioma del reporte (es o en).")
     parser.add_argument("-o", "--output", default="reporte_semanal_demo.pdf", help="Ruta de salida del PDF.")
     args = parser.parse_args()
 
     out = Path(args.output)
     if args.demo or args.chat_id is None:
-        _build_demo_pdf(out)
+        _build_demo_pdf(out, lang=args.lang)
         return
 
     config = AppConfig.from_env()
     repo = TableRepository(config)
     _, pdf_bytes, default_name = generate_user_weekly_pdf(
-        args.chat_id, datetime.now(timezone.utc), config, repo
+        args.chat_id, datetime.now(timezone.utc), config, repo, lang=args.lang
     )
     target = out if args.output != "reporte_semanal_demo.pdf" else Path(default_name)
     target.write_bytes(pdf_bytes)

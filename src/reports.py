@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from src.config import AppConfig
+from src.i18n import DAYS, MONTHS, normalize_lang, t
 from src.models import DoseRecord, Medication
 from src.pdf_canvas import PdfCanvas, hex_color
 from src.schedule import (
@@ -20,8 +21,6 @@ from src.telegram import TelegramMessenger
 logger = logging.getLogger(__name__)
 
 ON_TIME_THRESHOLD_MIN = 30
-_MONTHS_ES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
-_DAYS_ES = ("L", "M", "X", "J", "V", "S", "D")
 
 
 @dataclass(frozen=True)
@@ -102,6 +101,7 @@ def _compute_period_totals(
     start_local: datetime,
     end_local: datetime,
     tz: str,
+    lang: str = "es",
 ) -> tuple[list[MedWeeklyStats], list[tuple[str, float | None]], list[int]]:
     dose_map = {d.key: d for d in doses}
     daily_expected = [0] * 7
@@ -156,10 +156,11 @@ def _compute_period_totals(
             )
         )
 
+    days = DAYS[normalize_lang(lang)]
     daily_pcts: list[tuple[str, float | None]] = []
     for i in range(7):
         day_date = start_local.date() + timedelta(days=i)
-        label = _DAYS_ES[day_date.weekday()]
+        label = days[day_date.weekday()]
         pct = (daily_done[i] / daily_expected[i] * 100.0) if daily_expected[i] else None
         daily_pcts.append((label, pct))
 
@@ -173,6 +174,7 @@ def build_weekly_report_data(
     doses_current: list[DoseRecord],
     doses_previous: list[DoseRecord],
     end_date_exclusive: date,
+    lang: str = "es",
 ) -> WeeklyReportData:
     """Calcula todas las métricas del reporte semanal (7 días terminando en end_date_exclusive)."""
     start_date = end_date_exclusive - timedelta(days=7)
@@ -180,7 +182,7 @@ def build_weekly_report_data(
     end_local = datetime.combine(end_date_exclusive, datetime.min.time())
 
     med_stats, daily_pcts, all_delays = _compute_period_totals(
-        meds, doses_current, start_local, end_local, tz
+        meds, doses_current, start_local, end_local, tz, lang=lang
     )
 
     total_esp = sum(m.esperadas for m in med_stats)
@@ -192,14 +194,15 @@ def build_weekly_report_data(
     delta_pct: float | None = None
     if doses_previous:
         prev_start = start_local - timedelta(days=7)
-        prev_stats, _, _ = _compute_period_totals(meds, doses_previous, prev_start, start_local, tz)
+        prev_stats, _, _ = _compute_period_totals(meds, doses_previous, prev_start, start_local, tz, lang=lang)
         prev_esp = sum(m.esperadas for m in prev_stats)
         prev_real = sum(m.realizadas for m in prev_stats)
         if prev_esp > 0 and total_esp > 0:
             delta_pct = (total_real / total_esp * 100.0) - (prev_real / prev_esp * 100.0)
 
+    fallback_name = "Patient" if normalize_lang(lang) == "en" else "Paciente"
     return WeeklyReportData(
-        patient_name=patient_name or "Paciente",
+        patient_name=patient_name or fallback_name,
         week_start=start_date,
         week_end=end_date_exclusive - timedelta(days=1),
         total_esperadas=total_esp,
@@ -214,12 +217,14 @@ def build_weekly_report_data(
     )
 
 
-def _fmt_date_es(d: date) -> str:
-    return f"{d.day:02d} {_MONTHS_ES[d.month - 1]}"
+def _fmt_date(d: date, lang: str = "es") -> str:
+    months = MONTHS[normalize_lang(lang)]
+    return f"{d.day:02d} {months[d.month - 1]}"
 
 
-def render_weekly_report_pdf(data: WeeklyReportData) -> bytes:
-    """Renderiza el reporte semanal en PDF combinando hero editorial oscuro y tarjetas analíticas."""
+def render_weekly_report_pdf(data: WeeklyReportData, lang: str = "es") -> bytes:
+    """Renderiza el reporte semanal en PDF en el idioma indicado (`es` o `en`)."""
+    code = normalize_lang(lang)
     c = PdfCanvas(612.0, 792.0)
 
     # Paleta clara y uniforme: hero editorial luminoso + tarjetas analíticas limpias.
@@ -259,10 +264,10 @@ def render_weekly_report_pdf(data: WeeklyReportData) -> bytes:
         line_width=2.2,
     )
 
-    c.text(36, 756, "mezubot", font="bold", size=8.5, color=blue_bar)
-    period_str = f"{_fmt_date_es(data.week_start)} - {_fmt_date_es(data.week_end)} {data.week_end.year}"
-    c.text(36, 734, f"Análisis de: {data.patient_name}", font="bold", size=14.0, color=ink)
-    c.text(36, 716, f"Periodo: {period_str}", font="regular", size=9.5, color=muted)
+    c.text(36, 756, t(code, "pdf_kicker"), font="bold", size=8.5, color=blue_bar)
+    period_str = f"{_fmt_date(data.week_start, code)} - {_fmt_date(data.week_end, code)} {data.week_end.year}"
+    c.text(36, 734, t(code, "pdf_patient", name=data.patient_name), font="bold", size=14.0, color=ink)
+    c.text(36, 716, t(code, "pdf_period", period=period_str), font="regular", size=9.5, color=muted)
 
     # 3 KPIs gigantes en tipografía serif de alto contraste sobre fondo claro
     kpi_y_val = 636
@@ -272,30 +277,30 @@ def render_weekly_report_pdf(data: WeeklyReportData) -> bytes:
     # KPI 1: Adherencia global + delta semanal
     adh_str = f"{round(data.adherencia_pct)} %" if data.total_esperadas else "--"
     c.text(36, kpi_y_val, adh_str, font="serif_bold", size=38.0, color=ink)
-    c.text(36, kpi_y_title, "Adherencia global", font="serif_bold", size=12.0, color=ink)
+    c.text(36, kpi_y_title, t(code, "pdf_kpi1_title"), font="serif_bold", size=12.0, color=ink)
     if data.delta_pct is not None:
         sign = "+" if data.delta_pct >= 0 else ""
         delta_color = emerald if data.delta_pct >= 0 else coral
-        c.text(36, kpi_y_sub, f"{sign}{data.delta_pct:.1f}% vs semana anterior", font="bold", size=9.2, color=delta_color)
+        c.text(36, kpi_y_sub, t(code, "pdf_kpi1_delta", sign=sign, delta=data.delta_pct), font="bold", size=9.2, color=delta_color)
     else:
-        c.text(36, kpi_y_sub, "Confirmaciones sobre tomas esperadas", font="regular", size=8.8, color=muted)
+        c.text(36, kpi_y_sub, t(code, "pdf_kpi1_sub"), font="regular", size=8.8, color=muted)
 
     # KPI 2: Tomas completadas
     c.text(226, kpi_y_val, f"{data.total_realizadas}/{data.total_esperadas}", font="serif_bold", size=38.0, color=ink)
-    c.text(226, kpi_y_title, "Tomas realizadas", font="serif_bold", size=12.0, color=ink)
-    c.text(226, kpi_y_sub, f"{data.total_omitidas} omitidas en la semana", font="regular", size=8.8, color=muted)
+    c.text(226, kpi_y_title, t(code, "pdf_kpi2_title"), font="serif_bold", size=12.0, color=ink)
+    c.text(226, kpi_y_sub, t(code, "pdf_kpi2_sub", missed=data.total_omitidas), font="regular", size=8.8, color=muted)
 
     # KPI 3: Demora promedio
     delay_str = f"{data.retraso_promedio_min} min" if data.retraso_promedio_min is not None else "--"
     c.text(420, kpi_y_val, delay_str, font="serif_bold", size=34.0, color=ink)
-    c.text(420, kpi_y_title, "Demora promedio", font="serif_bold", size=12.0, color=ink)
-    c.text(420, kpi_y_sub, "Tras la hora programada", font="regular", size=8.8, color=muted)
+    c.text(420, kpi_y_title, t(code, "pdf_kpi3_title"), font="serif_bold", size=12.0, color=ink)
+    c.text(420, kpi_y_sub, t(code, "pdf_kpi3_sub"), font="regular", size=8.8, color=muted)
 
     # --- FILA CENTRAL: 2 TARJETAS ANALÍTICAS ---
     # Tarjeta izquierda: Gráfica de barras por medicamento
     c.rounded_rect(28, 300, 344, 224, 12, fill=card_bg, stroke=card_border, line_width=1.0)
-    c.text(44, 502, "Cumplimiento por medicamento", font="bold", size=11.0, color=ink)
-    c.text(44, 488, "Tomas confirmadas vs esperadas (%)", font="regular", size=8.2, color=muted)
+    c.text(44, 502, t(code, "pdf_card_bar_title"), font="bold", size=11.0, color=ink)
+    c.text(44, 488, t(code, "pdf_card_bar_sub"), font="regular", size=8.2, color=muted)
 
     chart_x, chart_y, chart_w, chart_h = 58.0, 340.0, 294.0, 126.0
     for pct in (0, 25, 50, 75, 100):
@@ -326,11 +331,11 @@ def render_weekly_report_pdf(data: WeeklyReportData) -> bytes:
             c.text(bx + bar_w / 2.0, chart_y - 14, short_name, font="bold", size=7.8, color=ink, align="center")
             c.text(bx + bar_w / 2.0, chart_y - 25, f"{m.realizadas}/{m.esperadas}", font="regular", size=7.2, color=muted, align="center")
     else:
-        c.text(chart_x + chart_w / 2.0, chart_y + 56, "Sin medicamentos activos esta semana", font="regular", size=9.5, color=muted, align="center")
+        c.text(chart_x + chart_w / 2.0, chart_y + 56, t(code, "pdf_no_meds"), font="regular", size=9.5, color=muted, align="center")
 
     # Tarjeta derecha: Dona de puntualidad + ritmo diario L-D
     c.rounded_rect(384, 300, 200, 224, 12, fill=card_bg, stroke=card_border, line_width=1.0)
-    c.text(398, 502, "Puntualidad y ritmo diario", font="bold", size=10.5, color=ink)
+    c.text(398, 502, t(code, "pdf_card_ring_title"), font="bold", size=10.5, color=ink)
 
     cx, cy = 438.0, 446.0
     c.donut_ring(
@@ -348,9 +353,9 @@ def render_weekly_report_pdf(data: WeeklyReportData) -> bytes:
     c.text(cx, cy - 4, f"{round(data.adherencia_pct)}%", font="bold", size=12.0, color=ink, align="center")
 
     legend = [
-        (emerald, f"A tiempo: {data.total_a_tiempo}"),
-        (amber, f"Retraso: {data.total_con_retraso}"),
-        (coral, f"Omitidas: {data.total_omitidas}"),
+        (emerald, t(code, "pdf_leg_ontime", n=data.total_a_tiempo)),
+        (amber, t(code, "pdf_leg_late", n=data.total_con_retraso)),
+        (coral, t(code, "pdf_leg_missed", n=data.total_omitidas)),
     ]
     for i, (col, lbl) in enumerate(legend):
         ly = 464 - i * 18
@@ -359,7 +364,7 @@ def render_weekly_report_pdf(data: WeeklyReportData) -> bytes:
 
     # Separador + barras de 7 días (L..D)
     c.line(398, 396, 570, 396, stroke=grid_line, line_width=0.8)
-    c.text(398, 382, "Cumplimiento por día", font="bold", size=8.2, color=muted)
+    c.text(398, 382, t(code, "pdf_daily_title"), font="bold", size=8.2, color=muted)
     day_x0, day_y0, day_h = 402.0, 326.0, 46.0
     for i, (day_lbl, pct) in enumerate(data.daily_pcts):
         dx = day_x0 + i * 24.0
@@ -372,19 +377,19 @@ def render_weekly_report_pdf(data: WeeklyReportData) -> bytes:
 
     # --- TARJETA INFERIOR: DETALLE POR MEDICAMENTO ---
     c.rounded_rect(28, 42, 556, 244, 12, fill=card_bg, stroke=card_border, line_width=1.0)
-    c.text(44, 266, "Detalle por medicamento", font="bold", size=11.0, color=ink)
-    c.text(44, 253, "Tomas esperadas vs realizadas, hora promedio real y demora", font="regular", size=8.0, color=muted)
+    c.text(44, 266, t(code, "pdf_card_tbl_title"), font="bold", size=11.0, color=ink)
+    c.text(44, 253, t(code, "pdf_card_tbl_sub"), font="regular", size=8.0, color=muted)
 
     # Encabezados de tabla
     hy = 232
     c.rect(40, hy - 5, 532, 18, fill=bg_page)
-    c.text(46, hy, "Medicamento", font="bold", size=8.2, color=muted)
-    c.text(244, hy, "Esperadas", font="bold", size=8.2, color=muted, align="center")
-    c.text(302, hy, "Realizadas", font="bold", size=8.2, color=muted, align="center")
-    c.text(358, hy, "Cumpl.", font="bold", size=8.2, color=muted, align="center")
-    c.text(432, hy, "Hora prom.", font="bold", size=8.2, color=muted, align="center")
-    c.text(500, hy, "Demora", font="bold", size=8.2, color=muted, align="center")
-    c.text(564, hy, "Estado", font="bold", size=8.2, color=muted, align="right")
+    c.text(46, hy, t(code, "pdf_col_med"), font="bold", size=8.2, color=muted)
+    c.text(244, hy, t(code, "pdf_col_exp"), font="bold", size=8.2, color=muted, align="center")
+    c.text(302, hy, t(code, "pdf_col_done"), font="bold", size=8.2, color=muted, align="center")
+    c.text(358, hy, t(code, "pdf_col_pct"), font="bold", size=8.2, color=muted, align="center")
+    c.text(432, hy, t(code, "pdf_col_avg"), font="bold", size=8.2, color=muted, align="center")
+    c.text(500, hy, t(code, "pdf_col_delay"), font="bold", size=8.2, color=muted, align="center")
+    c.text(564, hy, t(code, "pdf_col_status"), font="bold", size=8.2, color=muted, align="right")
 
     rows = data.meds[:7]
     if rows:
@@ -406,18 +411,18 @@ def render_weekly_report_pdf(data: WeeklyReportData) -> bytes:
             c.text(500, ry, d_txt, font="regular", size=8.3, color=muted, align="center")
 
             if m.adherencia_pct >= 90:
-                badge_col, badge_txt = emerald, "Óptimo"
+                badge_col, badge_txt = emerald, t(code, "pdf_badge_opt")
             elif m.adherencia_pct >= 70:
-                badge_col, badge_txt = amber, "Revisar"
+                badge_col, badge_txt = amber, t(code, "pdf_badge_rev")
             else:
-                badge_col, badge_txt = coral, "Crítico"
+                badge_col, badge_txt = coral, t(code, "pdf_badge_crit")
             c.rounded_rect(524, ry - 4, 46, 15, 7, fill=badge_col)
             c.text(547, ry + 0.5, badge_txt, font="bold", size=7.4, color=card_bg, align="center")
     else:
-        c.text(306, 150, "Registra medicamentos con /nuevo para ver tu análisis semanal aquí.", font="regular", size=9.5, color=muted, align="center")
+        c.text(306, 150, t(code, "pdf_tbl_empty"), font="regular", size=9.5, color=muted, align="center")
 
-    c.text(44, 52, "* Medicamento marcado como urgente.", font="regular", size=7.5, color=muted)
-    c.text(306, 20, "mezubot  ·  Reporte informativo de adherencia; no sustituye valoración médica.", font="regular", size=7.8, color=muted, align="center")
+    c.text(44, 52, t(code, "pdf_urgent_note"), font="regular", size=7.5, color=muted)
+    c.text(306, 20, t(code, "pdf_footer"), font="regular", size=7.8, color=muted, align="center")
 
     return c.to_bytes()
 
@@ -427,11 +432,15 @@ def generate_user_weekly_pdf(
     now_utc: datetime,
     config: AppConfig,
     repo: Repository,
+    *,
+    lang: str | None = None,
 ) -> tuple[WeeklyReportData, bytes, str]:
     """Construye el reporte semanal (últimos 7 días) para un usuario y devuelve `(data, pdf, filename)`."""
     user = repo.get_user(chat_id)
     tz = user.zona_horaria if user else config.default_timezone
-    patient_name = user.nombre if user else f"Usuario {chat_id}"
+    code = normalize_lang(lang if lang is not None else (user.idioma if user else None))
+    fallback_name = f"User {chat_id}" if code == "en" else f"Usuario {chat_id}"
+    patient_name = user.nombre if user else fallback_name
     local_today = to_local_naive(now_utc, tz).date()
 
     # Últimos 7 días completos cerrados (de hace 7 días hasta ayer).
@@ -447,9 +456,9 @@ def generate_user_weekly_pdf(
         chat_id, local_naive_to_utc(prev_start_local, tz), local_naive_to_utc(start_local, tz)
     )
 
-    data = build_weekly_report_data(patient_name, tz, meds, doses_current, doses_previous, local_today)
-    pdf = render_weekly_report_pdf(data)
-    filename = f"reporte_semanal_{data.week_start.isoformat()}.pdf"
+    data = build_weekly_report_data(patient_name, tz, meds, doses_current, doses_previous, local_today, lang=code)
+    pdf = render_weekly_report_pdf(data, lang=code)
+    filename = t(code, "pdf_filename", date=data.week_start.isoformat())
     return data, pdf, filename
 
 
@@ -463,10 +472,21 @@ def send_weekly_report_to_user_and_contacts(
     include_contacts: bool = True,
 ) -> int:
     """Genera y envía el PDF semanal al paciente y (opcionalmente) a sus contactos activos."""
-    data, pdf, filename = generate_user_weekly_pdf(chat_id, now_utc, config, repo)
-    caption_patient = (
-        f"Reporte semanal ({_fmt_date_es(data.week_start)} - {_fmt_date_es(data.week_end)}): "
-        f"{round(data.adherencia_pct)}% de adherencia ({data.total_realizadas}/{data.total_esperadas} tomas)."
+    user = repo.get_user(chat_id)
+    patient_lang = normalize_lang(user.idioma if user else None)
+    data, pdf, filename = generate_user_weekly_pdf(chat_id, now_utc, config, repo, lang=patient_lang)
+    rendered_cache: dict[str, tuple[WeeklyReportData, bytes, str]] = {
+        patient_lang: (data, pdf, filename)
+    }
+
+    caption_patient = t(
+        patient_lang,
+        "rep_caption_patient",
+        start=_fmt_date(data.week_start, patient_lang),
+        end=_fmt_date(data.week_end, patient_lang),
+        pct=round(data.adherencia_pct),
+        done=data.total_realizadas,
+        exp=data.total_esperadas,
     )
     sent = 0
     tg.send_document(chat_id=chat_id, filename=filename, content=pdf, caption=caption_patient)
@@ -474,17 +494,28 @@ def send_weekly_report_to_user_and_contacts(
 
     if include_contacts:
         contacts = [c for c in repo.list_contacts(chat_id) if c.activo and c.notificar_reportes]
-        caption_contact = (
-            f"Reporte semanal — Paciente: {data.patient_name}\n"
-            f"Periodo: {_fmt_date_es(data.week_start)} - {_fmt_date_es(data.week_end)} · "
-            f"Adherencia: {round(data.adherencia_pct)}% ({data.total_realizadas}/{data.total_esperadas})."
-        )
         for contact in contacts:
+            c_lang = normalize_lang(contact.idioma)
+            if c_lang not in rendered_cache:
+                rendered_cache[c_lang] = generate_user_weekly_pdf(
+                    chat_id, now_utc, config, repo, lang=c_lang
+                )
+            c_data, c_pdf, c_filename = rendered_cache[c_lang]
+            caption_contact = t(
+                c_lang,
+                "rep_caption_contact",
+                patient=c_data.patient_name,
+                start=_fmt_date(c_data.week_start, c_lang),
+                end=_fmt_date(c_data.week_end, c_lang),
+                pct=round(c_data.adherencia_pct),
+                done=c_data.total_realizadas,
+                exp=c_data.total_esperadas,
+            )
             try:
                 tg.send_document(
                     chat_id=contact.contact_chat_id,
-                    filename=filename,
-                    content=pdf,
+                    filename=c_filename,
+                    content=c_pdf,
                     caption=caption_contact,
                 )
                 sent += 1

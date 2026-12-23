@@ -178,11 +178,23 @@ class FakeTelegram:
 class BotHarness:
     """Envía actualizaciones simuladas al webhook."""
 
-    def __init__(self, config: AppConfig | None = None) -> None:
+    def __init__(self, config: AppConfig | None = None, *, seed_lang: str | None = "es") -> None:
         self.config = config or make_config()
         self.repo = InMemoryRepository()
         self.tg = FakeTelegram()
         self._update_id = 0
+        if seed_lang is not None:
+            seeded_at = datetime(2026, 12, 1, tzinfo=timezone.utc)
+            for uid in (USER_A, USER_B, ADMIN):
+                self.repo.save_user(
+                    UserProfile(
+                        chat_id=uid,
+                        nombre="Ana",
+                        zona_horaria=self.config.default_timezone,
+                        creado_en=seeded_at,
+                        idioma=seed_lang,
+                    )
+                )
 
     def _post(self, payload: dict[str, Any], now_utc: datetime, secret: str = SECRET) -> int:
         self._update_id += 1
@@ -196,9 +208,19 @@ class BotHarness:
         )
         return status
 
-    def text(self, chat_id: int, text: str, now_utc: datetime, secret: str = SECRET) -> int:
+    def text(
+        self,
+        chat_id: int,
+        text: str,
+        now_utc: datetime,
+        secret: str = SECRET,
+        language_code: str | None = None,
+    ) -> int:
+        sender: dict[str, Any] = {"id": chat_id, "first_name": "Ana"}
+        if language_code is not None:
+            sender["language_code"] = language_code
         return self._post(
-            {"message": {"message_id": 1, "chat": {"id": chat_id}, "from": {"id": chat_id, "first_name": "Ana"}, "text": text}},
+            {"message": {"message_id": 1, "chat": {"id": chat_id}, "from": sender, "text": text}},
             now_utc,
             secret,
         )

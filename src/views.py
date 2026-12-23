@@ -4,34 +4,34 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.models import EmergencyContact, MAX_REMINDERS_PER_DOSE, Medication, slot_code
+from src.i18n import t
+from src.models import MAX_REMINDERS_PER_DOSE, EmergencyContact, Medication, slot_code
 from src.schedule import DoseSlot
 
 Keyboard = dict[str, Any]
 
-HELP_TEXT = (
-    "Comandos disponibles:\n"
-    "/nuevo - Registrar un medicamento\n"
-    "/medicamentos - Ver, editar, pausar o eliminar tus medicamentos\n"
-    "/tome - Confirmar las tomas pendientes\n"
-    "/estado - Ver el estado de tus tomas\n"
-    "/deshacer - Anular una confirmación\n"
-    "/contactos - Gestionar contactos de emergencia\n"
-    "/reporte - Generar tu reporte semanal en PDF\n"
-    "/cancelar - Cancelar el asistente en curso\n"
-    "/ayuda - Mostrar esta ayuda"
+HELP_TEXT = t("es", "help_text")
+
+EDITABLE_FIELD_KEYS = (
+    "nombre",
+    "gramaje",
+    "cantidad",
+    "intervalo",
+    "hora",
+    "recordatorio",
+    "avisos",
 )
 
-# Campos editables: nombre visible y texto de la solicitud.
-EDITABLE_FIELDS: dict[str, tuple[str, str]] = {
-    "nombre": ("Nombre", "Escribe el nuevo nombre del medicamento."),
-    "gramaje": ("Gramaje", "Escribe el nuevo gramaje (por ejemplo, 500 mg)."),
-    "cantidad": ("Cantidad por toma", "Escribe la nueva cantidad por toma (por ejemplo, 1 tableta)."),
-    "intervalo": ("Cada cuántas horas", "¿Cada cuántas horas se toma? (de 1 a 72)"),
-    "hora": ("Hora de la primera toma", "Escribe la hora de la primera toma en formato de 24 horas (por ejemplo, 07:00)."),
-    "recordatorio": ("Intervalo de recordatorios", "¿Cada cuántos minutos repito el recordatorio? (múltiplo de 5, de 15 a 240)"),
-    "avisos": ("Máximo de recordatorios", f"¿Cuántos recordatorios como máximo por toma? (de 1 a {MAX_REMINDERS_PER_DOSE})"),
-}
+
+def help_text(lang: str = "es") -> str:
+    return t(lang, "help_text")
+
+
+def editable_field(field: str, lang: str = "es") -> tuple[str, str]:
+    """Devuelve `(etiqueta, pregunta)` traducidas para un campo editable."""
+    label = t(lang, f"ef_{field}_label")
+    question = t(lang, f"ef_{field}_q", max=MAX_REMINDERS_PER_DOSE)
+    return label, question
 
 
 def button(text: str, data: str) -> dict[str, str]:
@@ -45,137 +45,159 @@ def keyboard(*rows: list[dict[str, str]]) -> Keyboard:
 EMPTY_KEYBOARD: Keyboard = {"inline_keyboard": []}
 
 
-def yes_no(si: bool) -> str:
-    return "Sí" if si else "No"
+def yes_no(si: bool, lang: str = "es") -> str:
+    return t(lang, "yes") if si else t(lang, "no")
+
+
+def language_keyboard(next_cmd: str = "") -> Keyboard:
+    suffix = f":{next_cmd}" if next_cmd else ""
+    return keyboard(
+        [
+            button("🇲🇽 Español", f"lg:es{suffix}"),
+            button("🇺🇸 English", f"lg:en{suffix}"),
+        ]
+    )
 
 
 def med_title(med: Medication) -> str:
     return f"{med.nombre} {med.gramaje}".strip()
 
 
-def med_summary(med: Medication) -> str:
+def med_summary(med: Medication, lang: str = "es") -> str:
+    status = t(lang, "active") if med.activo else t(lang, "paused")
     lines = [
         f"{med_title(med)}",
-        f"Cantidad por toma: {med.cantidad}",
-        f"Cada {med.intervalo_horas} h, a partir de las {med.hora_inicio}",
-        f"Urgente: {yes_no(med.urgente)}",
-        f"Recordatorios: cada {med.recordatorio_min} min, máximo {med.max_avisos}",
-        f"Estado: {'Activo' if med.activo else 'Pausado'}",
+        t(lang, "med_qty", qty=med.cantidad),
+        t(lang, "med_sched", hours=med.intervalo_horas, start=med.hora_inicio),
+        t(lang, "med_urgent", val=yes_no(med.urgente, lang)),
+        t(lang, "med_rem", mins=med.recordatorio_min, max=med.max_avisos),
+        t(lang, "med_status", val=status),
     ]
     if med.fecha_inicio or med.fecha_fin:
-        lines.append(f"Vigencia: {med.fecha_inicio or '...'} a {med.fecha_fin or '...'}")
+        lines.append(t(lang, "med_dates", start=med.fecha_inicio or "...", end=med.fecha_fin or "..."))
     return "\n".join(lines)
 
 
-def med_list_keyboard(meds: list[Medication]) -> Keyboard:
-    rows = [[button(("" if m.activo else "(pausado) ") + med_title(m), f"m:{m.med_id}")] for m in meds]
-    rows.append([button("+ Agregar medicamento", "nuevo")])
+def med_list_keyboard(meds: list[Medication], lang: str = "es") -> Keyboard:
+    paused_tag = t(lang, "paused_tag")
+    rows = [[button(("" if m.activo else paused_tag) + med_title(m), f"m:{m.med_id}")] for m in meds]
+    rows.append([button(t(lang, "btn_add_med"), "nuevo")])
     return keyboard(*rows)
 
 
-def med_detail_keyboard(med: Medication) -> Keyboard:
+def med_detail_keyboard(med: Medication, lang: str = "es") -> Keyboard:
     mid = med.med_id
     return keyboard(
-        [button("Nombre", f"e:{mid}:nombre"), button("Gramaje", f"e:{mid}:gramaje")],
-        [button("Cantidad", f"e:{mid}:cantidad"), button("Cada cuántas horas", f"e:{mid}:intervalo")],
-        [button("Hora de inicio", f"e:{mid}:hora"), button("Recordatorios", f"e:{mid}:recordatorio")],
-        [button("Máx. avisos", f"e:{mid}:avisos"), button(f"Urgente: {yes_no(med.urgente)}", f"tu:{mid}")],
-        [button("Pausar" if med.activo else "Reactivar", f"ta:{mid}"), button("Eliminar", f"d:{mid}")],
-        [button("« Volver a la lista", "ml")],
+        [button(t(lang, "btn_name"), f"e:{mid}:nombre"), button(t(lang, "btn_dosage"), f"e:{mid}:gramaje")],
+        [button(t(lang, "btn_qty"), f"e:{mid}:cantidad"), button(t(lang, "btn_interval"), f"e:{mid}:intervalo")],
+        [button(t(lang, "btn_start_hour"), f"e:{mid}:hora"), button(t(lang, "btn_reminders"), f"e:{mid}:recordatorio")],
+        [
+            button(t(lang, "btn_max_rem"), f"e:{mid}:avisos"),
+            button(t(lang, "btn_urgent", val=yes_no(med.urgente, lang)), f"tu:{mid}"),
+        ],
+        [
+            button(t(lang, "btn_pause") if med.activo else t(lang, "btn_resume"), f"ta:{mid}"),
+            button(t(lang, "btn_delete"), f"d:{mid}"),
+        ],
+        [button(t(lang, "btn_back_meds"), "ml")],
     )
 
 
-def delete_confirm_keyboard(med: Medication) -> Keyboard:
+def delete_confirm_keyboard(med: Medication, lang: str = "es") -> Keyboard:
     return keyboard(
-        [button("Sí, eliminar", f"dy:{med.med_id}"), button("No", f"m:{med.med_id}")]
+        [button(t(lang, "btn_yes_delete"), f"dy:{med.med_id}"), button(t(lang, "btn_no"), f"m:{med.med_id}")]
     )
 
 
-def confirm_dose_keyboard(med_id: str, slot: DoseSlot) -> Keyboard:
-    return keyboard([button("💊 Ya la tomé", f"tk:{med_id}:{slot_code(slot.programada)}")])
+def confirm_dose_keyboard(med_id: str, slot: DoseSlot, lang: str = "es") -> Keyboard:
+    return keyboard([button(t(lang, "btn_taken_one"), f"tk:{med_id}:{slot_code(slot.programada)}")])
 
 
-def reminder_text(med: Medication, slot: DoseSlot, numero: int) -> str:
-    header = "💊 URGENTE - " if med.urgente else "💊 "
-    return (
-        f"{header}Recordatorio {numero}/{med.max_avisos}\n"
-        f"Es hora de tomar {med_title(med)} ({med.cantidad}).\n"
-        f"Toma programada: {fmt_slot(slot.programada)}"
-    )
+def reminder_text(med: Medication, slot: DoseSlot, numero: int, lang: str = "es") -> str:
+    header_key = "rem_header_urgent" if med.urgente else "rem_header"
+    header = t(lang, header_key, num=numero, max=med.max_avisos)
+    body = t(lang, "rem_body", title=med_title(med), qty=med.cantidad, slot=fmt_slot(slot.programada))
+    return f"{header}\n{body}"
 
 
-def grouped_reminder_text(items: list[tuple[Medication, DoseSlot, int]]) -> str:
+def grouped_reminder_text(items: list[tuple[Medication, DoseSlot, int]], lang: str = "es") -> str:
     has_urgent = any(med.urgente for med, _, _ in items)
-    header = "💊 URGENTE - Recordatorio de tus medicamentos" if has_urgent else "💊 Recordatorio de tus medicamentos"
+    header = t(lang, "rem_group_header_urgent" if has_urgent else "rem_group_header")
+    urgent_tag = t(lang, "rem_group_urgent_tag")
     lines = [header, ""]
     for med, slot, numero in items:
-        flag = " [URGENTE]" if med.urgente else ""
+        flag = urgent_tag if med.urgente else ""
         lines.append(
             f"• {med_title(med)} ({med.cantidad}){flag} — {fmt_slot(slot.programada)} ({numero}/{med.max_avisos})"
         )
     return "\n".join(lines)
 
 
-def grouped_reminder_keyboard(items: list[tuple[Medication, DoseSlot, int]]) -> Keyboard:
+def grouped_reminder_keyboard(items: list[tuple[Medication, DoseSlot, int]], lang: str = "es") -> Keyboard:
     rows = [
-        [button(f"💊 Tomé {med.nombre}", f"tk:{med.med_id}:{slot_code(slot.programada)}")]
+        [button(t(lang, "btn_taken_named", name=med.nombre), f"tk:{med.med_id}:{slot_code(slot.programada)}")]
         for med, slot, _ in items
     ]
-    rows.append([button("✅ Confirmar todas", "tkall")])
+    rows.append([button(t(lang, "btn_confirm_all"), "tkall")])
     return keyboard(*rows)
 
 
-def emergency_alert_text(patient_name: str, med: Medication, slot: DoseSlot) -> str:
-    who = patient_name or "Tu contacto"
-    return (
-        f"⚠️ Alerta de emergencia — Paciente: {who}\n\n"
-        f"No se ha confirmado la toma urgente de {med_title(med)} ({med.cantidad}), "
-        f"programada para las {fmt_slot(slot.programada)}, tras {med.max_avisos} recordatorios."
+def emergency_alert_text(patient_name: str, med: Medication, slot: DoseSlot, lang: str = "es") -> str:
+    who = patient_name or t(lang, "patient_fallback")
+    return t(
+        lang,
+        "emergency_alert",
+        patient=who,
+        title=med_title(med),
+        qty=med.cantidad,
+        slot=fmt_slot(slot.programada),
+        max=med.max_avisos,
     )
 
 
-def contact_summary(contact: EmergencyContact) -> str:
-    estado = "Activo" if contact.activo else "Pendiente de tu aprobación"
-    return "\n".join(
-        [
-            f"Contacto: {contact.nombre or contact.contact_chat_id}",
-            f"Estado: {estado}",
-            f"Alertas de retraso (urgentes): {yes_no(contact.notificar_retrasos)}",
-            f"Reporte semanal (PDF): {yes_no(contact.notificar_reportes)}",
-        ]
+def contact_summary(contact: EmergencyContact, lang: str = "es") -> str:
+    state = t(lang, "active") if contact.activo else t(lang, "contact_state_pending")
+    return t(
+        lang,
+        "contact_summary",
+        name=contact.nombre or contact.contact_chat_id,
+        state=state,
+        delays=yes_no(contact.notificar_retrasos, lang),
+        reports=yes_no(contact.notificar_reportes, lang),
     )
 
 
-def contact_list_keyboard(contacts: list[EmergencyContact], can_add: bool) -> Keyboard:
+def contact_list_keyboard(contacts: list[EmergencyContact], can_add: bool, lang: str = "es") -> Keyboard:
+    pending_tag = t(lang, "pending_tag")
     rows = [
-        [button(("" if c.activo else "(pendiente) ") + (c.nombre or str(c.contact_chat_id)), f"c:{c.contact_id}")]
+        [button(("" if c.activo else pending_tag) + (c.nombre or str(c.contact_chat_id)), f"c:{c.contact_id}")]
         for c in contacts
     ]
     if can_add:
-        rows.append([button("+ Invitar contacto", "cnew")])
+        rows.append([button(t(lang, "btn_invite_contact"), "cnew")])
     return keyboard(*rows)
 
 
-def contact_detail_keyboard(contact: EmergencyContact) -> Keyboard:
+def contact_detail_keyboard(contact: EmergencyContact, lang: str = "es") -> Keyboard:
     cid = contact.contact_id
     rows = []
     if not contact.activo:
-        rows.append([button("✅ Aprobar contacto", f"ca:{cid}"), button("❌ Rechazar", f"cr:{cid}")])
+        rows.append([button(t(lang, "btn_approve"), f"ca:{cid}"), button(t(lang, "btn_reject"), f"cr:{cid}")])
     else:
-        rows.append([button(f"Retrasos: {yes_no(contact.notificar_retrasos)}", f"ctd:{cid}")])
-        rows.append([button(f"Reporte semanal: {yes_no(contact.notificar_reportes)}", f"ctr:{cid}")])
-        rows.append([button("Eliminar contacto", f"cd:{cid}")])
-    rows.append([button("« Volver a contactos", "cl")])
+        rows.append([button(t(lang, "btn_delays", val=yes_no(contact.notificar_retrasos, lang)), f"ctd:{cid}")])
+        rows.append([button(t(lang, "btn_weekly_rep", val=yes_no(contact.notificar_reportes, lang)), f"ctr:{cid}")])
+        rows.append([button(t(lang, "btn_del_contact"), f"cd:{cid}")])
+    rows.append([button(t(lang, "btn_back_contacts"), "cl")])
     return keyboard(*rows)
 
 
-def contact_approval_keyboard(contact: EmergencyContact) -> Keyboard:
+def contact_approval_keyboard(contact: EmergencyContact, lang: str = "es") -> Keyboard:
     cid = contact.contact_id
-    return keyboard([button("✅ Aprobar contacto", f"ca:{cid}"), button("❌ Rechazar", f"cr:{cid}")])
+    return keyboard([button(t(lang, "btn_approve"), f"ca:{cid}"), button(t(lang, "btn_reject"), f"cr:{cid}")])
 
 
-def contact_delete_confirm_keyboard(contact: EmergencyContact) -> Keyboard:
-    return keyboard([button("Sí, eliminar", f"cdy:{contact.contact_id}"), button("No", f"c:{contact.contact_id}")])
+def contact_delete_confirm_keyboard(contact: EmergencyContact, lang: str = "es") -> Keyboard:
+    return keyboard([button(t(lang, "btn_yes_delete"), f"cdy:{contact.contact_id}"), button(t(lang, "btn_no"), f"c:{contact.contact_id}")])
 
 
 def fmt_slot(programada) -> str:
@@ -196,8 +218,8 @@ def reminder_keyboard() -> Keyboard:
     return keyboard([button(f"{m} min", f"w:recordatorio:{m}") for m in REMINDER_PRESETS])
 
 
-def urgent_keyboard() -> Keyboard:
-    return keyboard([button("Sí", "w:urgente:si"), button("No", "w:urgente:no")])
+def urgent_keyboard(lang: str = "es") -> Keyboard:
+    return keyboard([button(t(lang, "yes"), "w:urgente:si"), button(t(lang, "no"), "w:urgente:no")])
 
 
 def max_avisos_keyboard() -> Keyboard:

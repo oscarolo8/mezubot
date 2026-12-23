@@ -100,6 +100,7 @@ def user_to_entity(user: UserProfile) -> dict[str, Any]:
         "zona_horaria": user.zona_horaria,
         "creado_en": format_utc(user.creado_en),
         "saludo_enviado": user.saludo_enviado,
+        "idioma": user.idioma,
     }
 
 
@@ -110,6 +111,7 @@ def user_from_entity(entity: dict[str, Any]) -> UserProfile:
         zona_horaria=entity.get("zona_horaria", "America/Mexico_City"),
         creado_en=parse_utc(entity.get("creado_en")) or datetime.now(timezone.utc),
         saludo_enviado=bool(entity.get("saludo_enviado", False)),
+        idioma=str(entity.get("idioma", "")),
     )
 
 
@@ -212,6 +214,7 @@ def contact_to_entity(contact: EmergencyContact) -> dict[str, Any]:
         "notificar_retrasos": contact.notificar_retrasos,
         "notificar_reportes": contact.notificar_reportes,
         "activo": contact.activo,
+        "idioma": contact.idioma,
         "creado_en": format_utc(contact.creado_en),
     }
 
@@ -225,6 +228,7 @@ def contact_from_entity(entity: dict[str, Any]) -> EmergencyContact:
         notificar_retrasos=bool(entity.get("notificar_retrasos", True)),
         notificar_reportes=bool(entity.get("notificar_reportes", True)),
         activo=bool(entity.get("activo", False)),
+        idioma=str(entity.get("idioma", "es")) or "es",
         creado_en=parse_utc(entity.get("creado_en")),
     )
 

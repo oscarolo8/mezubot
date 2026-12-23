@@ -45,6 +45,7 @@ def _process_user(
 ) -> int:
     user = repo.get_user(chat_id)
     tz = user.zona_horaria if user else config.default_timezone
+    user_lang = (user.idioma if user else "") or "es"
     patient_name = user.nombre if user else ""
     local_now = to_local_naive(now_utc, tz)
 
@@ -80,15 +81,15 @@ def _process_user(
         med, slot, j, _ = due_items[0]
         tg.send_message(
             chat_id=chat_id,
-            text=views.reminder_text(med, slot, j + 1),
-            reply_markup=views.confirm_dose_keyboard(med.med_id, slot),
+            text=views.reminder_text(med, slot, j + 1, user_lang),
+            reply_markup=views.confirm_dose_keyboard(med.med_id, slot, user_lang),
         )
     else:
         view_items = [(med, slot, j + 1) for med, slot, j, _ in due_items]
         tg.send_message(
             chat_id=chat_id,
-            text=views.grouped_reminder_text(view_items),
-            reply_markup=views.grouped_reminder_keyboard(view_items),
+            text=views.grouped_reminder_text(view_items, user_lang),
+            reply_markup=views.grouped_reminder_keyboard(view_items, user_lang),
         )
 
     for med, slot, j, record in due_items:
@@ -127,9 +128,9 @@ def _maybe_notify_emergency(
     if not contacts:
         return
 
-    alert_text = views.emergency_alert_text(patient_name, med, slot)
     sent_any = False
     for contact in contacts:
+        alert_text = views.emergency_alert_text(patient_name, med, slot, contact.idioma)
         try:
             tg.send_message(chat_id=contact.contact_chat_id, text=alert_text)
             sent_any = True

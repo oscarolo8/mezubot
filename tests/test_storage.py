@@ -9,6 +9,7 @@ from fakes import USER_A, make_med
 from src.models import (
     ESTADO_CONFIRMADA,
     DoseRecord,
+    EmergencyContact,
     Session,
     UserProfile,
     ValidationError,
@@ -21,6 +22,8 @@ from src.models import (
     parse_recordatorio_min,
 )
 from src.storage import (
+    contact_from_entity,
+    contact_to_entity,
     dose_from_entity,
     dose_to_entity,
     medication_from_entity,
@@ -40,9 +43,24 @@ class TestEntityRoundTrip(unittest.TestCase):
             zona_horaria="America/Mexico_City",
             creado_en=datetime(2026, 12, 17, 18, 0, tzinfo=timezone.utc),
             saludo_enviado=True,
+            idioma="en",
         )
         restored = user_from_entity(user_to_entity(user))
         self.assertEqual(restored, user)
+
+    def test_contact_entity_round_trip_with_language(self) -> None:
+        contact = EmergencyContact(
+            patient_chat_id=USER_A,
+            contact_id="c12345",
+            contact_chat_id=987654,
+            nombre="Sam",
+            notificar_retrasos=True,
+            notificar_reportes=True,
+            activo=True,
+            idioma="en",
+            creado_en=datetime(2026, 12, 17, 18, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(contact_from_entity(contact_to_entity(contact)), contact)
 
     def test_medication_entity_round_trip_with_temporary_dates(self) -> None:
         med = make_med(

@@ -6,6 +6,7 @@ from datetime import timedelta
 from typing import Any, Callable
 
 from src import views
+from src.i18n import t
 from src.models import (
     MAX_MEDICATIONS_PER_USER,
     MAX_REMINDERS_PER_DOSE,
@@ -31,26 +32,26 @@ SESSION_TTL = timedelta(minutes=30)
 FLOW_NEW = "nuevo"
 FLOW_EDIT = "editar"
 
-# Pasos del alta: (clave, texto de la pregunta, teclado opcional).
-NEW_STEPS: list[tuple[str, str, Callable[[], dict] | None]] = [
-    ("nombre", "Paso 1/8. ¿Cómo se llama el medicamento?", None),
-    ("gramaje", "Paso 2/8. ¿Cuál es el gramaje? (por ejemplo, 500 mg)", None),
-    ("cantidad", "Paso 3/8. ¿Cuánto tomas en cada toma? (por ejemplo, 1 tableta)", None),
-    ("intervalo", "Paso 4/8. ¿Cada cuántas horas? Elige una opción o escribe un número de 1 a 72.", views.interval_keyboard),
-    ("hora", "Paso 5/8. ¿A qué hora es la primera toma del día? Formato de 24 horas, por ejemplo 07:00.", None),
-    ("urgente", "Paso 6/8. ¿Es un medicamento urgente? (no debe omitirse)", views.urgent_keyboard),
-    ("recordatorio", "Paso 7/8. Si no confirmas, ¿cada cuántos minutos te lo recuerdo? Elige o escribe un múltiplo de 5 entre 15 y 240.", views.reminder_keyboard),
-    ("avisos", f"Paso 8/8. ¿Cuántos recordatorios como máximo te mando por toma? Elige o escribe un número de 1 a {MAX_REMINDERS_PER_DOSE}.", views.max_avisos_keyboard),
+# Pasos del alta: (clave, clave de texto i18n, fábrica opcional de teclado).
+NEW_STEPS: list[tuple[str, str, Callable[[str], dict] | None]] = [
+    ("nombre", "wiz_s1", None),
+    ("gramaje", "wiz_s2", None),
+    ("cantidad", "wiz_s3", None),
+    ("intervalo", "wiz_s4", lambda _lang: views.interval_keyboard()),
+    ("hora", "wiz_s5", None),
+    ("urgente", "wiz_s6", views.urgent_keyboard),
+    ("recordatorio", "wiz_s7", lambda _lang: views.reminder_keyboard()),
+    ("avisos", "wiz_s8", lambda _lang: views.max_avisos_keyboard()),
 ]
 _STEP_KEYS = [key for key, _, _ in NEW_STEPS]
 
 # Conversión de texto a valor almacenable en la sesión (JSON).
-PARSERS: dict[str, Callable[[str], Any]] = {
+PARSERS: dict[str, Callable[[str, str], Any]] = {
     "nombre": parse_nombre,
     "gramaje": parse_gramaje,
     "cantidad": parse_cantidad,
     "intervalo": parse_intervalo_horas,
-    "hora": lambda v: "%02d:%02d" % parse_hora(v),
+    "hora": lambda v, lang="es": "%02d:%02d" % parse_hora(v, lang),
     "urgente": parse_bool,
     "recordatorio": parse_recordatorio_min,
     "avisos": parse_max_avisos,
@@ -71,30 +72,33 @@ def _save(ctx: Context, chat_id: int, flujo: str, paso: str, datos: dict[str, An
     ctx.repo.save_session(Session(chat_id=chat_id, flujo=flujo, paso=paso, datos=datos, actualizado_en=ctx.now_utc))
 
 
-def _prompt(ctx: Context, chat_id: int, step: str, error: str | None = None) -> None:
-    _, question, kb = NEW_STEPS[_STEP_KEYS.index(step)]
+def _prompt(ctx: Context, chat_id: int, step: str, lang: str, error: str | None = None) -> None:
+    _, msg_key, kb = NEW_STEPS[_STEP_KEYS.index(step)]
+    question = t(lang, msg_key, max=MAX_REMINDERS_PER_DOSE)
     text = f"{error}\n\n{question}" if error else question
-    ctx.send(chat_id, text, kb() if kb else None)
+    ctx.send(chat_id, text, kb(lang) if kb else None)
 
 
 # ----------------------------------------------------------------------- alta
 
 
 def start_new(ctx: Context, user: UserProfile) -> None:
+    lang = user.idioma or "es"
     if len(ctx.repo.list_medications(user.chat_id)) >= MAX_MEDICATIONS_PER_USER:
-        ctx.send(user.chat_id, f"Llegaste al límite de {MAX_MEDICATIONS_PER_USER} medicamentos. Elimina alguno con /medicamentos.")
+        ctx.send(user.chat_id, t(lang, "wiz_limit", max=MAX_MEDICATIONS_PER_USER))
         return
     _save(ctx, user.chat_id, FLOW_NEW, _STEP_KEYS[0], {})
-    ctx.send(user.chat_id, "Vamos a registrar un medicamento. Puedes escribir /cancelar en cualquier momento.")
-    _prompt(ctx, user.chat_id, _STEP_KEYS[0])
+    ctx.send(user.chat_id, t(lang, "wiz_intro"))
+    _prompt(ctx, user.chat_id, _STEP_KEYS[0], lang)
 
 
 def _advance_new(ctx: Context, user: UserProfile, session: Session, raw: str) -> None:
+    lang = user.idioma or "es"
     step = session.paso
     try:
-        value = PARSERS[step](raw)
+        value = PARSERS[step](raw, lang)
     except ValidationError as exc:
-        _prompt(ctx, user.chat_id, step, str(exc))
+        _prompt(ctx, user.chat_id, step, lang, str(exc))
         return
 
     datos = {**session.datos, step: value}
@@ -102,10 +106,10 @@ def _advance_new(ctx: Context, user: UserProfile, session: Session, raw: str) ->
     if idx + 1 < len(_STEP_KEYS):
         next_step = _STEP_KEYS[idx + 1]
         _save(ctx, user.chat_id, FLOW_NEW, next_step, datos)
-        _prompt(ctx, user.chat_id, next_step)
+        _prompt(ctx, user.chat_id, next_step, lang)
         return
 
-    hour, minute = parse_hora(datos["hora"])
+    hour, minute = parse_hora(datos["hora"], lang)
     med = Medication(
         chat_id=user.chat_id,
         med_id=new_med_id(),
@@ -123,8 +127,8 @@ def _advance_new(ctx: Context, user: UserProfile, session: Session, raw: str) ->
     ctx.repo.clear_session(user.chat_id)
     ctx.send(
         user.chat_id,
-        "Medicamento registrado:\n\n" + views.med_summary(med) + _next_dose_line(ctx, user, med),
-        views.med_detail_keyboard(med),
+        t(lang, "wiz_saved", summary=views.med_summary(med, lang), next_line=_next_dose_line(ctx, user, med, lang)),
+        views.med_detail_keyboard(med, lang),
     )
 
 
@@ -132,12 +136,13 @@ def _advance_new(ctx: Context, user: UserProfile, session: Session, raw: str) ->
 
 
 def start_edit(ctx: Context, user: UserProfile, med: Medication, field: str) -> None:
-    label, question = views.EDITABLE_FIELDS[field]
+    lang = user.idioma or "es"
+    label, question = views.editable_field(field, lang)
     _save(ctx, user.chat_id, FLOW_EDIT, field, {"med_id": med.med_id})
     kb = views.max_avisos_keyboard() if field == "avisos" else None
     ctx.send(
         user.chat_id,
-        f"{med.nombre} - {label}\nValor actual: {_current_value(med, field)}\n\n{question}\n(/cancelar para salir)",
+        t(lang, "edit_prompt", name=med.nombre, label=label, current=_current_value(med, field), question=question),
         kb,
     )
 
@@ -156,9 +161,10 @@ def _current_value(med: Medication, field: str) -> str:
 
 def apply_field(ctx: Context, user: UserProfile, med: Medication, field: str, value: Any) -> Medication:
     """Aplica un valor ya validado. Cambiar hora o intervalo reinicia el ancla a hoy."""
+    lang = user.idioma or "es"
     now_local = local_now(ctx, user)
     if field == "hora":
-        hour, minute = parse_hora(value)
+        hour, minute = parse_hora(value, lang)
         return med.with_changes(ancla=anchor_for(now_local, hour, minute))
     if field == "intervalo":
         return med.with_changes(
@@ -169,24 +175,26 @@ def apply_field(ctx: Context, user: UserProfile, med: Medication, field: str, va
 
 
 def _advance_edit(ctx: Context, user: UserProfile, session: Session, raw: str) -> None:
+    lang = user.idioma or "es"
     field = session.paso
     med = ctx.repo.get_medication(user.chat_id, str(session.datos.get("med_id", "")))
     if med is None:
         ctx.repo.clear_session(user.chat_id)
-        ctx.send(user.chat_id, "Ese medicamento ya no existe.")
+        ctx.send(user.chat_id, t(lang, "med_not_found"))
         return
     try:
-        value = PARSERS[field](raw)
+        value = PARSERS[field](raw, lang)
     except ValidationError as exc:
-        ctx.send(user.chat_id, f"{exc}\n\n{views.EDITABLE_FIELDS[field][1]}")
+        _, question = views.editable_field(field, lang)
+        ctx.send(user.chat_id, f"{exc}\n\n{question}")
         return
     updated = apply_field(ctx, user, med, field, value)
     ctx.repo.save_medication(updated)
     ctx.repo.clear_session(user.chat_id)
     ctx.send(
         user.chat_id,
-        "Cambios guardados:\n\n" + views.med_summary(updated) + _next_dose_line(ctx, user, updated),
-        views.med_detail_keyboard(updated),
+        t(lang, "edit_saved", summary=views.med_summary(updated, lang), next_line=_next_dose_line(ctx, user, updated, lang)),
+        views.med_detail_keyboard(updated, lang),
     )
 
 
@@ -203,8 +211,8 @@ def handle_input(ctx: Context, user: UserProfile, session: Session, raw: str) ->
         ctx.repo.clear_session(user.chat_id)
 
 
-def _next_dose_line(ctx: Context, user: UserProfile, med: Medication) -> str:
+def _next_dose_line(ctx: Context, user: UserProfile, med: Medication, lang: str) -> str:
     if not med.activo:
         return ""
     slot = next_slot(med, local_now(ctx, user))
-    return f"\n\nPróxima toma: {views.fmt_slot(slot.programada)}" if slot else ""
+    return t(lang, "wiz_next_dose", slot=views.fmt_slot(slot.programada)) if slot else ""

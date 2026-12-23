@@ -1,4 +1,4 @@
-"""Script (sin dependencias externas) para registrar el webhook y los comandos del bot leyendo `.env`.
+"""Script (sin dependencias externas) para registrar el webhook y comandos EN/ES leyendo `.env`.
 
 Uso:
     python3 scripts/register_webhook.py
@@ -13,7 +13,20 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import get_env_value, init_env, telegram_request  # noqa: E402
 
-BOT_COMMANDS = [
+BOT_COMMANDS_EN = [
+    {"command": "new", "description": "Register a medication"},
+    {"command": "meds", "description": "View, edit, pause, or delete medications"},
+    {"command": "taken", "description": "Confirm pending doses"},
+    {"command": "status", "description": "View status and upcoming doses"},
+    {"command": "undo", "description": "Undo a recent confirmation"},
+    {"command": "contacts", "description": "Manage emergency contacts"},
+    {"command": "report", "description": "Generate your weekly PDF report"},
+    {"command": "lang", "description": "Switch language (English / Español)"},
+    {"command": "cancel", "description": "Cancel the active wizard"},
+    {"command": "help", "description": "Show help and commands"},
+]
+
+BOT_COMMANDS_ES = [
     {"command": "nuevo", "description": "Registrar un medicamento"},
     {"command": "medicamentos", "description": "Ver, editar, pausar o eliminar medicamentos"},
     {"command": "tome", "description": "Confirmar tomas pendientes"},
@@ -21,6 +34,7 @@ BOT_COMMANDS = [
     {"command": "deshacer", "description": "Anular una confirmación reciente"},
     {"command": "contactos", "description": "Gestionar contactos de emergencia"},
     {"command": "reporte", "description": "Generar tu reporte semanal en PDF"},
+    {"command": "idioma", "description": "Cambiar idioma (Español / English)"},
     {"command": "cancelar", "description": "Cancelar el asistente en curso"},
     {"command": "ayuda", "description": "Mostrar ayuda y comandos"},
 ]
@@ -58,8 +72,9 @@ def main() -> None:
     )
     print("setWebhook:", res)
 
-    cmd_res = telegram_request(token, "setMyCommands", {"commands": BOT_COMMANDS})
-    print("setMyCommands:", cmd_res)
+    print("setMyCommands (default/en):", telegram_request(token, "setMyCommands", {"commands": BOT_COMMANDS_EN}))
+    print("setMyCommands (en):", telegram_request(token, "setMyCommands", {"commands": BOT_COMMANDS_EN, "language_code": "en"}))
+    print("setMyCommands (es):", telegram_request(token, "setMyCommands", {"commands": BOT_COMMANDS_ES, "language_code": "es"}))
 
     info = telegram_request(token, "getWebhookInfo")
     print("\nEstado actual (getWebhookInfo):")

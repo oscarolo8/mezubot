@@ -19,7 +19,14 @@ class TestAccess(unittest.TestCase):
 
     def test_stranger_start_gets_chat_id_and_admin_is_notified_only_once(self) -> None:
         self.assertEqual(self.bot.text(STRANGER, "/start", self.now), 200)
-        self.assertIn(str(STRANGER), self.bot.tg.last_text(STRANGER))
+        expected = (
+            "Thanks for messaging mezubot, this bot's access is not open to the public, "
+            "contact with the developer and share your chat_id with him.\n"
+            "Gracias por contactar con mezubot, el acceso a este bot aun no está abierto "
+            "al público, contacta con el desarrollador y comparte tu chat_id con el.\n"
+            f"chat id: {STRANGER}"
+        )
+        self.assertEqual(self.bot.tg.last_text(STRANGER), expected)
         self.assertIn(str(STRANGER), self.bot.tg.last_text(ADMIN))
         self.assertNotIn(STRANGER, self.bot.repo.users)
         sent_after_first = len(self.bot.tg.sent)
@@ -46,9 +53,11 @@ class TestAccess(unittest.TestCase):
         self.assertEqual(self.bot.tg.answers, [])
 
     def test_admin_is_always_allowed(self) -> None:
-        self.bot.text(ADMIN, "/start", self.now)
-        self.assertIn("Comandos disponibles", self.bot.tg.last_text(ADMIN))
-        self.assertIn(ADMIN, self.bot.repo.users)
+        bot = BotHarness(seed_lang=None)
+        bot.text(ADMIN, "/start", self.now)
+        self.assertIn(ADMIN, bot.repo.users)
+        bot.press(ADMIN, "lg:es:/start", self.now)
+        self.assertIn("Comandos disponibles", bot.tg.last_text(ADMIN))
 
     def test_internal_errors_still_return_200(self) -> None:
         def boom(*_args, **_kwargs):

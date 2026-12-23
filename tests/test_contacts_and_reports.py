@@ -171,7 +171,13 @@ class TestGroupedButtonsAndReports(unittest.TestCase):
     def test_weekly_report_pdf_command_and_scheduled_distribution(self) -> None:
         b = BotHarness()
         b.repo.save_user(
-            UserProfile(chat_id=USER_A, nombre="Oscar", zona_horaria="America/Mexico_City", creado_en=mx(2026, 12, 1, 8))
+            UserProfile(
+                chat_id=USER_A,
+                nombre="Oscar",
+                zona_horaria="America/Mexico_City",
+                creado_en=mx(2026, 12, 1, 8),
+                idioma="es",
+            )
         )
         b.repo.save_medication(make_med(chat_id=USER_A, med_id="aaaaaa", nombre="Metformina", urgente=True))
         b.repo.save_contact(
